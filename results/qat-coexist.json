@@ -1,0 +1,162 @@
+[
+ {
+  "n_cpu_moe": 0,
+  "judge_gpu_layers": 0,
+  "gemma_tok_s_alone": 162.2,
+  "gemma_tok_s_with_judge": [
+   155.6,
+   158.5
+  ],
+  "judge_s": [
+   20.07,
+   10.82,
+   10.81,
+   10.66
+  ],
+  "vram_mib": 16273,
+  "loaded_vram_mib": {
+   "gemma4-qat-full:latest": 14066,
+   "clef-q4-g0:latest": 0
+  }
+ },
+ {
+  "n_cpu_moe": 0,
+  "judge_gpu_layers": 8,
+  "gemma_tok_s_alone": 154.1,
+  "gemma_tok_s_with_judge": [
+   163.6,
+   162.6
+  ],
+  "judge_s": [
+   3.87,
+   0.4,
+   0.39,
+   0.36
+  ],
+  "vram_mib": 20347,
+  "loaded_vram_mib": {
+   "gemma4-qat-full:latest": 14066,
+   "clef-q4-g8:latest": 3571
+  }
+ },
+ {
+  "n_cpu_moe": 0,
+  "judge_gpu_layers": 16,
+  "gemma_tok_s_alone": 162.7,
+  "gemma_tok_s_with_judge": [
+   161.1,
+   153.7
+  ],
+  "judge_s": [
+   3.51,
+   0.32,
+   0.33,
+   0.3
+  ],
+  "vram_mib": 21327,
+  "loaded_vram_mib": {
+   "gemma4-qat-full:latest": 14066,
+   "clef-q4-g16:latest": 4596
+  }
+ },
+ {
+  "n_cpu_moe": 0,
+  "judge_gpu_layers": 99,
+  "gemma_tok_s_alone": 163.0,
+  "gemma_tok_s_with_judge": [
+   164.0,
+   163.0
+  ],
+  "judge_s": [
+   4.54,
+   0.08,
+   0.08,
+   0.08
+  ],
+  "vram_mib": 24069,
+  "loaded_vram_mib": {
+   "gemma4-qat-full:latest": 13935,
+   "clef-q4-g99:latest": 7656
+  }
+ },
+ {
+  "n_cpu_moe": 4,
+  "judge_gpu_layers": 0,
+  "gemma_tok_s_alone": 121.8,
+  "gemma_tok_s_with_judge": [
+   121.5,
+   121.8
+  ],
+  "judge_s": [
+   14.31,
+   10.68,
+   10.75,
+   10.67
+  ],
+  "vram_mib": 14852,
+  "loaded_vram_mib": {
+   "gemma4-qat-full:latest": 12841,
+   "clef-q4-g0:latest": 0
+  }
+ },
+ {
+  "n_cpu_moe": 4,
+  "judge_gpu_layers": 8,
+  "gemma_tok_s_alone": 120.9,
+  "gemma_tok_s_with_judge": [
+   123.5,
+   124.5
+  ],
+  "judge_s": [
+   3.84,
+   0.37,
+   0.37,
+   0.38
+  ],
+  "vram_mib": 18846,
+  "loaded_vram_mib": {
+   "gemma4-qat-full:latest": 12841,
+   "clef-q4-g8:latest": 3571
+  }
+ },
+ {
+  "n_cpu_moe": 4,
+  "judge_gpu_layers": 16,
+  "gemma_tok_s_alone": 122.2,
+  "gemma_tok_s_with_judge": [
+   122.0,
+   120.8
+  ],
+  "judge_s": [
+   3.49,
+   0.29,
+   0.28,
+   0.29
+  ],
+  "vram_mib": 19871,
+  "loaded_vram_mib": {
+   "gemma4-qat-full:latest": 12841,
+   "clef-q4-g16:latest": 4596
+  }
+ },
+ {
+  "n_cpu_moe": 4,
+  "judge_gpu_layers": 99,
+  "gemma_tok_s_alone": 123.1,
+  "gemma_tok_s_with_judge": [
+   119.3,
+   120.5
+  ],
+  "judge_s": [
+   6.67,
+   0.08,
+   0.08,
+   0.08
+  ],
+  "vram_mib": 23369,
+  "loaded_vram_mib": {
+   "gemma4-qat-full:latest": 12710,
+   "clef-q4-g99:latest": 7656
+  }
+ }
+]

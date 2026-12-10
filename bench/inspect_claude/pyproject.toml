@@ -1,0 +1,13 @@
+[project]
+name = "inspect-claude"
+version = "0.1.0"
+description = "Inspect AI model provider: Claude via Claude Code subscription (claude -p)"
+requires-python = ">=3.10"
+dependencies = ["inspect_ai"]
+
+[project.entry-points.inspect_ai]
+inspect_claude = "inspect_claude._registry"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"

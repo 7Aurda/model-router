@@ -1,0 +1,8 @@
+.env
+logs/
+logs_server.txt
+__pycache__/
+.venv/
+*.egg-info/
+logs_server_err.txt
+local/

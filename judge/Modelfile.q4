@@ -1,0 +1,2 @@
+FROM hf.co/ggml-org/Clef-Flash-GGUF:Q4_K_M
+PARAMETER num_ctx 4096

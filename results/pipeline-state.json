@@ -1,0 +1,1127 @@
+{
+ "done": [
+  "finish_qat",
+  "retry_errors",
+  "judge_q4",
+  "qwen4_layout",
+  "qwen4_contest",
+  "coexist",
+  "reruns",
+  "ladder",
+  "report"
+ ],
+ "judge_q4": [
+  {
+   "task": "Переведи на английский: «Встреча перенос",
+   "tier": 0.005,
+   "tier_same_top": true,
+   "effort": 0.003,
+   "effort_same_top": true,
+   "domain": 0.001,
+   "domain_same_top": true,
+   "q4_s": 11.35
+  },
+  {
+   "task": "Добавь проверку на пустую строку в parse",
+   "tier": 0.034,
+   "tier_same_top": true,
+   "effort": 0.052,
+   "effort_same_top": true,
+   "domain": 0.0,
+   "domain_same_top": true,
+   "q4_s": 4.04
+  },
+  {
+   "task": "В CI иногда падает тест test_sync, локал",
+   "tier": 0.03,
+   "tier_same_top": true,
+   "effort": 0.04,
+   "effort_same_top": true,
+   "domain": 0.0,
+   "domain_same_top": true,
+   "q4_s": 4.0
+  },
+  {
+   "task": "Сравни три тарифа мобильной связи по цен",
+   "tier": 0.051,
+   "tier_same_top": true,
+   "effort": 0.014,
+   "effort_same_top": true,
+   "domain": 0.001,
+   "domain_same_top": true,
+   "q4_s": 3.99
+  },
+  {
+   "task": "Спроектируй архитектуру сервиса брониров",
+   "tier": 0.015,
+   "tier_same_top": true,
+   "effort": 0.001,
+   "effort_same_top": true,
+   "domain": 0.036,
+   "domain_same_top": true,
+   "q4_s": 4.05
+  },
+  {
+   "task": "Вот мой паспорт 4510 123456, заполни анк",
+   "tier": 0.017,
+   "tier_same_top": true,
+   "effort": 0.006,
+   "effort_same_top": true,
+   "domain": 0.007,
+   "domain_same_top": true,
+   "q4_s": 3.99
+  },
+  {
+   "task": "Напиши письмо коллеге, что релиз перенос",
+   "tier": 0.03,
+   "tier_same_top": true,
+   "effort": 0.02,
+   "effort_same_top": true,
+   "domain": 0.0,
+   "domain_same_top": true,
+   "q4_s": 4.02
+  }
+ ],
+ "judge_q4_ok": false,
+ "qwen4_n_cpu_moe": 10,
+ "qwen4_blocks": 41,
+ "coexist": [
+  {
+   "n_cpu_moe": 10,
+   "judge_gpu_layers": 0,
+   "qwen4_tok_s": 72.6,
+   "qwen4_tok_s_before_judge": 62.6,
+   "judge_s": [
+    31.06,
+    10.72,
+    10.64,
+    10.49
+   ],
+   "vram_mib": 19014,
+   "loaded": [
+    "clef-q4-g0:latest",
+    "qwen4-moe:latest"
+   ]
+  },
+  {
+   "n_cpu_moe": 10,
+   "judge_gpu_layers": 8,
+   "qwen4_tok_s": 72.1,
+   "qwen4_tok_s_before_judge": 64.8,
+   "judge_s": [
+    3.87,
+    0.41,
+    0.4,
+    0.39
+   ],
+   "vram_mib": 23004,
+   "loaded": [
+    "clef-q4-g8:latest",
+    "qwen4-moe:latest"
+   ]
+  },
+  {
+   "n_cpu_moe": 10,
+   "judge_gpu_layers": 16,
+   "qwen4_tok_s": 75.5,
+   "qwen4_tok_s_before_judge": 20.6,
+   "judge_s": [
+    3.78,
+    0.33,
+    0.3,
+    0.33
+   ],
+   "vram_mib": 24037,
+   "loaded": [
+    "clef-q4-g16:latest",
+    "qwen4-moe:latest"
+   ]
+  },
+  {
+   "n_cpu_moe": 14,
+   "judge_gpu_layers": 0,
+   "qwen4_tok_s": 58.2,
+   "qwen4_tok_s_before_judge": 61.0,
+   "judge_s": [
+    14.24,
+    10.62,
+    10.62,
+    10.54
+   ],
+   "vram_mib": 17160,
+   "loaded": [
+    "clef-q4-g0:latest",
+    "qwen4-moe:latest"
+   ]
+  },
+  {
+   "n_cpu_moe": 14,
+   "judge_gpu_layers": 8,
+   "qwen4_tok_s": 63.6,
+   "qwen4_tok_s_before_judge": 54.5,
+   "judge_s": [
+    3.86,
+    0.45,
+    0.41,
+    0.42
+   ],
+   "vram_mib": 21160,
+   "loaded": [
+    "clef-q4-g8:latest",
+    "qwen4-moe:latest"
+   ]
+  },
+  {
+   "n_cpu_moe": 14,
+   "judge_gpu_layers": 16,
+   "qwen4_tok_s": 58.4,
+   "qwen4_tok_s_before_judge": 60.2,
+   "judge_s": [
+    3.76,
+    0.3,
+    0.34,
+    0.31
+   ],
+   "vram_mib": 22191,
+   "loaded": [
+    "clef-q4-g16:latest",
+    "qwen4-moe:latest"
+   ]
+  },
+  {
+   "n_cpu_moe": 18,
+   "judge_gpu_layers": 0,
+   "qwen4_tok_s": 52.9,
+   "qwen4_tok_s_before_judge": 49.6,
+   "judge_s": [
+    13.91,
+    10.7,
+    10.61,
+    10.55
+   ],
+   "vram_mib": 15380,
+   "loaded": [
+    "clef-q4-g0:latest",
+    "qwen4-moe:latest"
+   ]
+  },
+  {
+   "n_cpu_moe": 18,
+   "judge_gpu_layers": 8,
+   "qwen4_tok_s": 29.4,
+   "qwen4_tok_s_before_judge": 47.0,
+   "judge_s": [
+    3.82,
+    0.36,
+    0.38,
+    0.41
+   ],
+   "vram_mib": 19380,
+   "loaded": [
+    "clef-q4-g8:latest",
+    "qwen4-moe:latest"
+   ]
+  },
+  {
+   "n_cpu_moe": 18,
+   "judge_gpu_layers": 16,
+   "qwen4_tok_s": 52.7,
+   "qwen4_tok_s_before_judge": 49.7,
+   "judge_s": [
+    3.79,
+    0.29,
+    0.35,
+    0.33
+   ],
+   "vram_mib": 20411,
+   "loaded": [
+    "clef-q4-g16:latest",
+    "qwen4-moe:latest"
+   ]
+  }
+ ],
+ "best_local": "gemma4:26b",
+ "local_scores": {
+  "gemma4:26b": {
+   "bigcodebench": 0.6,
+   "bfcl": 0.82,
+   "drop": 0.88,
+   "mgsm": 0.96,
+   "gpqa_diamond": 0.6,
+   "mmlu_pro": 0.88,
+   "ifeval": 0.94,
+   "humaneval": 0.96
+  },
+  "gemma4:26b-a4b-it-qat": {
+   "drop": 0.9,
+   "mgsm": 0.96,
+   "gpqa_diamond": 0.44,
+   "mmlu_pro": 0.8,
+   "ifeval": 0.94,
+   "bfcl": 0.8,
+   "bigcodebench": 0.62,
+   "humaneval": 0.98
+  },
+  "qwen4-moe": {
+   "drop": 0.88,
+   "mgsm": 0.94,
+   "gpqa_diamond": 0.74,
+   "mmlu_pro": 0.84,
+   "ifeval": 0.8,
+   "bfcl": 0.8,
+   "bigcodebench": 0.52,
+   "humaneval": 0.9
+  }
+ },
+ "ladder_spent": {
+  "haiku": 326,
+  "sonnet": 264,
+  "opus": 104
+ },
+ "ladder_solved_at": {
+  "humaneval|HumanEval/14": [
+   "haiku",
+   "medium"
+  ],
+  "humaneval|HumanEval/19": [
+   "haiku",
+   "medium"
+  ],
+  "humaneval|HumanEval/72": [
+   "haiku",
+   "medium"
+  ],
+  "humaneval|HumanEval/105": [
+   "haiku",
+   "medium"
+  ],
+  "humaneval|HumanEval/32": [
+   "haiku",
+   "medium"
+  ],
+  "humaneval|HumanEval/75": [
+   "haiku",
+   "medium"
+  ],
+  "humaneval|HumanEval/16": [
+   "haiku",
+   "medium"
+  ],
+  "humaneval|HumanEval/65": [
+   "haiku",
+   "medium"
+  ],
+  "humaneval|HumanEval/61": [
+   "haiku",
+   "medium"
+  ],
+  "humaneval|HumanEval/123": [
+   "haiku",
+   "medium"
+  ],
+  "humaneval|HumanEval/11": [
+   "haiku",
+   "medium"
+  ],
+  "humaneval|HumanEval/118": [
+   "haiku",
+   "medium"
+  ],
+  "humaneval|HumanEval/42": [
+   "haiku",
+   "medium"
+  ],
+  "humaneval|HumanEval/63": [
+   "haiku",
+   "medium"
+  ],
+  "humaneval|HumanEval/67": [
+   "haiku",
+   "medium"
+  ],
+  "humaneval|HumanEval/95": [
+   "haiku",
+   "medium"
+  ],
+  "humaneval|HumanEval/145": [
+   "haiku",
+   "medium"
+  ],
+  "humaneval|HumanEval/52": [
+   "haiku",
+   "medium"
+  ],
+  "humaneval|HumanEval/30": [
+   "haiku",
+   "medium"
+  ],
+  "humaneval|HumanEval/158": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|375": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|718": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|953": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|937": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|107": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|37": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|92": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|499": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|1127": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|89": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|557": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|48": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|886": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|384": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|956": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|1095": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|464": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|304": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|149": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|908": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|833": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|22": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|820": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|328": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|510": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|458": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|624": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|33": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|587": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|479": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|1051": [
+   "haiku",
+   "medium"
+  ],
+  "ifeval|2357": [
+   "haiku",
+   "medium"
+  ],
+  "ifeval|1216": [
+   "haiku",
+   "medium"
+  ],
+  "ifeval|3221": [
+   "haiku",
+   "medium"
+  ],
+  "ifeval|1634": [
+   "haiku",
+   "medium"
+  ],
+  "ifeval|3703": [
+   "haiku",
+   "medium"
+  ],
+  "ifeval|2779": [
+   "haiku",
+   "medium"
+  ],
+  "ifeval|2908": [
+   "haiku",
+   "medium"
+  ],
+  "ifeval|3569": [
+   "haiku",
+   "medium"
+  ],
+  "ifeval|3455": [
+   "haiku",
+   "medium"
+  ],
+  "ifeval|1548": [
+   "haiku",
+   "medium"
+  ],
+  "ifeval|3367": [
+   "haiku",
+   "medium"
+  ],
+  "ifeval|2549": [
+   "haiku",
+   "medium"
+  ],
+  "ifeval|2391": [
+   "haiku",
+   "medium"
+  ],
+  "ifeval|2628": [
+   "haiku",
+   "medium"
+  ],
+  "ifeval|3453": [
+   "haiku",
+   "medium"
+  ],
+  "ifeval|2531": [
+   "haiku",
+   "medium"
+  ],
+  "ifeval|3130": [
+   "haiku",
+   "medium"
+  ],
+  "ifeval|301": [
+   "haiku",
+   "medium"
+  ],
+  "ifeval|3563": [
+   "haiku",
+   "medium"
+  ],
+  "ifeval|1051": [
+   "haiku",
+   "medium"
+  ],
+  "mmlu_pro|218": [
+   "haiku",
+   "medium"
+  ],
+  "mmlu_pro|11124": [
+   "haiku",
+   "medium"
+  ],
+  "mmlu_pro|8396": [
+   "haiku",
+   "medium"
+  ],
+  "mmlu_pro|6091": [
+   "haiku",
+   "medium"
+  ],
+  "mmlu_pro|11851": [
+   "haiku",
+   "medium"
+  ],
+  "mmlu_pro|85": [
+   "haiku",
+   "medium"
+  ],
+  "mmlu_pro|8282": [
+   "haiku",
+   "medium"
+  ],
+  "mmlu_pro|3910": [
+   "haiku",
+   "medium"
+  ],
+  "mmlu_pro|12187": [
+   "haiku",
+   "medium"
+  ],
+  "mmlu_pro|11183": [
+   "haiku",
+   "medium"
+  ],
+  "mmlu_pro|742": [
+   "haiku",
+   "medium"
+  ],
+  "mmlu_pro|5920": [
+   "haiku",
+   "medium"
+  ],
+  "mmlu_pro|4385": [
+   "haiku",
+   "medium"
+  ],
+  "mmlu_pro|689": [
+   "haiku",
+   "medium"
+  ],
+  "mmlu_pro|6782": [
+   "haiku",
+   "medium"
+  ],
+  "mmlu_pro|5993": [
+   "haiku",
+   "medium"
+  ],
+  "mmlu_pro|650": [
+   "haiku",
+   "medium"
+  ],
+  "mmlu_pro|8317": [
+   "haiku",
+   "medium"
+  ],
+  "mmlu_pro|10301": [
+   "haiku",
+   "medium"
+  ],
+  "mmlu_pro|3288": [
+   "haiku",
+   "medium"
+  ],
+  "mmlu_pro|9135": [
+   "haiku",
+   "medium"
+  ],
+  "mmlu_pro|3735": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|rechKl68Uc6H7vU0N": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recwlwlcPvXVNPmvl": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recHVUd2DkoKfedJZ": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recL9MFV5zmdlle5T": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recypVp2NmPlBKVTp": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recE2ihVfqEK4R9d0": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recb80OwMgNnceA9t": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recVEXvhYxAhELVqB": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recatj4YXzbOaq3Ar": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recXvQ6gWAmyakrpD": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|rec6sE2CRtD4drtHg": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recmI7EiLv72PxmYK": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recQiWOxhkXRz9NVE": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recGFNRVl1qBZGwyU": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recPSTGXK3P39yNYT": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recnTTKdBzfuoZ7w7": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recaXdGn3FAIkxLGM": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recSBcGLPatKb3Ygu": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|rec4L69T0Y1AS4AFS": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|rectXfsCM1dj4Kv2c": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|rec0wZvZgiz320KRs": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recO3hvCWRGiG0odN": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recGee5m84dg5FZkc": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|reczjcMtrB1YGS2fO": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recIj8lR4tuDgrHou": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recnawZPumSCLMVgp": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recMicVBcqy1xM1jq": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|reccOKzFNmyqeJ6ry": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recLAgwx9vbgB5EHk": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|rec260hNUCEj109Dj": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recWPMm91mGDLXONm": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recwW1A85nfyQpReG": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recJZ3QEfRKjYw9a7": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|rec4r4KWNLrT7g2kR": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recnGEpF1srQpaqWq": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|rec0yTRmO1o1xCA6H": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recIlghoOw5VbY4Zh": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recpki12iG9RUGrz9": [
+   "haiku",
+   "medium"
+  ],
+  "gpqa_diamond|recINSFEYLCyyd08m": [
+   "haiku",
+   "medium"
+  ],
+  "mgsm|ru_ed43f5a9": [
+   "haiku",
+   "medium"
+  ],
+  "mgsm|ru_c797ec0b": [
+   "haiku",
+   "medium"
+  ],
+  "mgsm|ru_48193b7c": [
+   "haiku",
+   "medium"
+  ],
+  "mgsm|ru_5d8d9312": [
+   "haiku",
+   "medium"
+  ],
+  "mgsm|ru_0c617781": [
+   "haiku",
+   "medium"
+  ],
+  "mgsm|ru_3e4d266b": [
+   "haiku",
+   "medium"
+  ],
+  "mgsm|ru_216bc28d": [
+   "haiku",
+   "medium"
+  ],
+  "mgsm|ru_6824dc55": [
+   "haiku",
+   "medium"
+  ],
+  "mgsm|ru_131bceca": [
+   "haiku",
+   "medium"
+  ],
+  "mgsm|ru_a37c17b1": [
+   "haiku",
+   "medium"
+  ],
+  "mgsm|ru_ae425be5": [
+   "haiku",
+   "medium"
+  ],
+  "mgsm|ru_88296182": [
+   "haiku",
+   "medium"
+  ],
+  "mgsm|ru_502175ce": [
+   "haiku",
+   "medium"
+  ],
+  "mgsm|ru_c417a087": [
+   "haiku",
+   "medium"
+  ],
+  "mgsm|ru_53ecb50a": [
+   "haiku",
+   "medium"
+  ],
+  "mgsm|ru_7f822e3d": [
+   "haiku",
+   "medium"
+  ],
+  "mgsm|ru_0b339a4a": [
+   "haiku",
+   "medium"
+  ],
+  "mgsm|ru_d92fc108": [
+   "haiku",
+   "medium"
+  ],
+  "mgsm|ru_12e7b485": [
+   "haiku",
+   "medium"
+  ],
+  "mgsm|ru_8831c207": [
+   "haiku",
+   "medium"
+  ],
+  "mgsm|ru_d6710edf": [
+   "haiku",
+   "medium"
+  ],
+  "mgsm|ru_c4d4e704": [
+   "haiku",
+   "medium"
+  ],
+  "drop|1de7a3d7-a8b3-49d3-8a89-c652ac8d13ef": [
+   "haiku",
+   "medium"
+  ],
+  "drop|07e01103-d8dd-4872-a2a7-46750bb6797a": [
+   "haiku",
+   "medium"
+  ],
+  "drop|b92cf30a-6c69-4ae2-b02b-9fcda96a4636": [
+   "haiku",
+   "medium"
+  ],
+  "drop|62fee4d4-8069-4c54-8ab2-e6d2612ab002": [
+   "haiku",
+   "medium"
+  ],
+  "drop|ce5736ad-216c-4579-a621-3be2284c7199": [
+   "haiku",
+   "medium"
+  ],
+  "drop|df2075ab-1c2f-4782-85aa-fed68cee5839": [
+   "haiku",
+   "medium"
+  ],
+  "drop|57b67f40-2e96-4028-afee-824865565ce1": [
+   "haiku",
+   "medium"
+  ],
+  "drop|8cea4903-b718-4676-bb65-a7729e0679a6": [
+   "haiku",
+   "medium"
+  ],
+  "drop|a4b62f5f-ae07-41d3-96df-9b456b3481cd": [
+   "haiku",
+   "medium"
+  ],
+  "drop|afb23c2a-9add-44a1-81f5-aa25bb170aa2": [
+   "haiku",
+   "medium"
+  ],
+  "drop|f326248b-b968-47ea-9ac1-a6c97e21d127": [
+   "haiku",
+   "medium"
+  ],
+  "drop|129e212a-a305-48e3-8438-c8cc52c88cf8": [
+   "haiku",
+   "medium"
+  ],
+  "drop|812dc589-e79d-4f75-bd8a-ffcb52c07e93": [
+   "haiku",
+   "medium"
+  ],
+  "drop|4501b0af-c472-4e3f-af5a-cc2e6348f4cd": [
+   "haiku",
+   "medium"
+  ],
+  "drop|2e649555-6ec0-4650-86e2-a63ffe7c0660": [
+   "haiku",
+   "medium"
+  ],
+  "drop|c976f070-d01d-4b54-b690-9be690d36937": [
+   "haiku",
+   "medium"
+  ],
+  "drop|d7953e3f-1371-410a-98f3-5f2bd05d7843": [
+   "haiku",
+   "medium"
+  ],
+  "drop|b5c613e8-89fa-4a7b-a8a9-0ed37254b30d": [
+   "haiku",
+   "medium"
+  ],
+  "drop|fe5e086b-c8f0-4f5c-8f88-d30b8830f7f0": [
+   "haiku",
+   "medium"
+  ],
+  "drop|d5fd3243-9347-4912-b85d-bb20ce1ac876": [
+   "haiku",
+   "medium"
+  ],
+  "drop|1510e0de-12ad-45f0-aff8-44ed5b81e29d": [
+   "haiku",
+   "medium"
+  ],
+  "bigcodebench|213": [
+   "haiku",
+   "high"
+  ],
+  "mmlu_pro|11853": [
+   "haiku",
+   "high"
+  ],
+  "mmlu_pro|5601": [
+   "haiku",
+   "high"
+  ],
+  "gpqa_diamond|recOvqPKUtyy9ISA1": [
+   "haiku",
+   "high"
+  ],
+  "gpqa_diamond|rec5rjeLsEq5Fg7Oj": [
+   "haiku",
+   "high"
+  ],
+  "mgsm|ru_e6bc6b1c": [
+   "haiku",
+   "high"
+  ],
+  "humaneval|HumanEval/102": [
+   "sonnet",
+   "medium"
+  ],
+  "humaneval|HumanEval/124": [
+   "sonnet",
+   "medium"
+  ],
+  "bigcodebench|335": [
+   "sonnet",
+   "medium"
+  ],
+  "bigcodebench|942": [
+   "sonnet",
+   "medium"
+  ],
+  "bigcodebench|798": [
+   "sonnet",
+   "medium"
+  ],
+  "bigcodebench|12": [
+   "sonnet",
+   "medium"
+  ],
+  "bigcodebench|842": [
+   "sonnet",
+   "medium"
+  ],
+  "bigcodebench|973": [
+   "sonnet",
+   "medium"
+  ],
+  "bigcodebench|645": [
+   "sonnet",
+   "medium"
+  ],
+  "ifeval|2374": [
+   "sonnet",
+   "medium"
+  ],
+  "gpqa_diamond|rec527dNeEtWJrYNl": [
+   "sonnet",
+   "medium"
+  ],
+  "mgsm|ru_15b831f6": [
+   "sonnet",
+   "medium"
+  ],
+  "drop|18a23fc2-e476-42e8-be8d-de07cfa7ba24": [
+   "sonnet",
+   "medium"
+  ],
+  "drop|5259bc9d-7da8-441b-a421-4d4354836804": [
+   "sonnet",
+   "medium"
+  ],
+  "drop|4af5f41a-659a-4303-a40e-5a7f2c11cfcb": [
+   "sonnet",
+   "medium"
+  ],
+  "bigcodebench|611": [
+   "sonnet",
+   "high"
+  ],
+  "bigcodebench|157": [
+   "sonnet",
+   "high"
+  ],
+  "bigcodebench|938": [
+   "sonnet",
+   "high"
+  ],
+  "bigcodebench|895": [
+   "sonnet",
+   "high"
+  ],
+  "ifeval|2563": [
+   "sonnet",
+   "high"
+  ],
+  "gpqa_diamond|recDj2Y2BbtV02Wv5": [
+   "sonnet",
+   "high"
+  ],
+  "gpqa_diamond|recVvpD8miVjmmyfe": [
+   "sonnet",
+   "high"
+  ],
+  "bigcodebench|617": [
+   "opus",
+   "medium"
+  ],
+  "bigcodebench|17": [
+   "opus",
+   "medium"
+  ],
+  "bigcodebench|1042": [
+   "opus",
+   "medium"
+  ],
+  "mmlu_pro|12047": [
+   "opus",
+   "medium"
+  ],
+  "gpqa_diamond|recEmTBhx2hgw6tPQ": [
+   "opus",
+   "medium"
+  ],
+  "ifeval|1300": [
+   "opus",
+   "high"
+  ],
+  "bigcodebench|1071": [
+   "opus",
+   "max"
+  ],
+  "drop|7ddb306e-1892-464d-87aa-e39013a3a5f0": [
+   "opus",
+   "max"
+  ]
+ }
+}

@@ -1,0 +1,2 @@
+FROM clef-q4
+PARAMETER num_gpu 16
