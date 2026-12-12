@@ -11,9 +11,14 @@ sys.path.insert(0, str(ROOT / "bench"))
 from pipeline import TASKS, CLAUDE_TASKS, LADDER, STAGE1, LOGS, results, state, local_status  # noqa: E402
 
 CTX = "32 768 токенов у модели, 4 096 у судьи"
-MODELS = ["gemma4:26b", "gemma4:26b-a4b-it-qat", "qwen4-moe", "qwen3.8:27b"]
+IQ4, BAL = "strata/qwen4-35b-a3b-ud-iq4_xs", "strata/qwen4-35b-a3b-balanced"
+MODELS = ["gemma4:26b", "gemma4:26b-a4b-it-qat", "qwen4-moe", IQ4, BAL, "qwen3.8:27b"]
+CMP = [m for m in MODELS if m != "qwen3.8:27b"]  # модели, которые сравниваются
+import os
+STRATA_BENCH = Path(os.environ.get("STRATA_BENCH_DIR", Path(__file__).resolve().parent.parent / "logs" / "strata-bench"))  # папка `strata bench run --out`
 SHORT = {"gemma4:26b": "gemma4:26b", "gemma4:26b-a4b-it-qat": "gemma4 QAT", "qwen4-moe": "qwen4 35B-A3B",
-         "qwen3.8:27b": "qwen3.8:27b (выбыла)"}
+         "qwen3.8:27b": "qwen3.8:27b (выбыла)",
+         IQ4: "qwen4 · STRATA UD-IQ4_XS", BAL: "qwen4 · STRATA Balanced"}
 WHAT = {"humaneval": "код: функция по описанию", "bigcodebench": "код: задачи с библиотеками",
         "bfcl": "вызов функций (инструменты)", "ifeval": "точное следование инструкции",
         "mmlu_pro": "знания, 14 областей", "gpqa_diamond": "наука, уровень аспиранта",
@@ -95,6 +100,48 @@ def gpqa_runs(log_dir):
     return out
 
 
+def strata_section():
+    """Скорость qwen4 в STRATA: стандартный замер `strata bench run` (results.json по вариантам)."""
+    runs = [("UD-IQ4_XS + MTP", "iq4xs-std"), ("Balanced + PLE Q8 + MTP", "balanced-mtp-on"),
+            ("Balanced + PLE Q8, без MTP", "balanced-mtp-off"), ("Ultra + PLE Q8 + MTP", "ultra-std")]
+    h = ["<h2 id=sb>3б. qwen4 в движке STRATA: скорость вариантов</h2>"
+         "<p>Стандартный замер STRATA (<code>strata bench run</code>, протокол standard-v1): по 3 запроса на случай, ответ до 512 токенов, "
+         "медиана. Генерация — по таймингу движка. Контекст 32K, KV int8, один запрос за раз, судьи в памяти нет. Метка: <b>замер</b>.</p>"
+         "<table><tr><th>Вариант</th><th>Генерация, ток/с: короткий / 4K / 16K</th><th>Чтение промпта 4K / 16K, ток/с</th>"
+         "<th>До 1-го токена при 16K, с</th><th>Встроенные проверки</th></tr>"]
+    for name, d in runs:
+        f = STRATA_BENCH / d / "results.json"
+        if not f.exists():
+            h.append(f"<tr><td>{e(name)}</td><td class=na colspan=4>нет замера</td></tr>"); continue
+        r = json.loads(f.read_text(encoding="utf-8"))
+        sm = {(x["case_id"], x["metric"]): x for x in r["summaries"] if x["phase"] == "performance"}
+        g = lambda c, m: sm.get((c, m), {}).get("median")
+        fmt = lambda v, k=0: "—" if v is None else f"{v:,.{k}f}".replace(",", " ")
+        q = r.get("quality") or {}
+        h.append(f"<tr><td>{e(name)}</td><td>{fmt(g('short','decode_tps'))} / {fmt(g('prompt-4k','decode_tps'))} / {fmt(g('prompt-16k','decode_tps'))}</td>"
+                 f"<td>{fmt(g('prompt-4k','prompt_tps'))} / {fmt(g('prompt-16k','prompt_tps'))}</td>"
+                 f"<td>{fmt(g('prompt-16k','ttft_s'), 2)}</td><td>{q.get('passed','?')}/{q.get('total','?')}</td></tr>")
+    h.append("</table><p class=note>Ultra (28 ГБ) не помещается в 24 ГБ видеопамяти — часть экспертов в ОЗУ, отсюда вдвое ниже скорость; "
+             "на 7 наборах не прогонялась. MTP (слой черновика) ускоряет генерацию примерно на треть, но замедляет чтение длинного промпта. "
+             "Первый замер Balanced (11.12 02:30) шёл одновременно с загрузкой Ultra и дал чтение промпта 1 458 ток/с — в таблице повторный. "
+             "Для сравнения с Ollama — таблица ниже: одна и та же проба для обоих движков.</p>")
+    pr = load("speed-probe.json") or {}
+    h.append("<h3>Единая проба скорости: Ollama и STRATA одним способом</h3>"
+             "<p>Один и тот же запрос через OpenAI-совместимый API (<code>bench/speed_probe.py</code>): ответ до 512 токенов потоком, "
+             "1 прогрев + 3 замера, медиана. Скорость = токены ответа (по usage сервера) / время между первым и последним фрагментом "
+             "по часам клиента — одинаково для обоих движков; размышления тоже токены. Раскладки те же, что в прогонах качества "
+             "(qwen4 в Ollama — часть экспертов в ОЗУ), судьи в памяти нет. Метка: <b>замер</b>.</p>")
+    if not pr:
+        h.append("<p class=na>Не замерялось.</p>")
+    else:
+        h.append("<table><tr><th>Движок · модель</th><th>Генерация, ток/с (медиана)</th><th>3 замера</th><th>Когда</th></tr>")
+        for label, r in sorted(pr.items(), key=lambda kv: -kv[1]["decode_tps_median"]):
+            h.append(f"<tr><td>{e(label)}</td><td><b>{r['decode_tps_median']:.0f}</b></td>"
+                     "<td>" + " / ".join(str(round(x["decode_tps"])) for x in r["runs"]) + f"</td><td class=dim>{e(r['at'])}</td></tr>")
+        h.append("</table>")
+    return "".join(h)
+
+
 def judge_eval_rows():
     """Сверка судьи с эталоном: v0 (критерии по роду работы) и v1 (по трудности)."""
     import random
@@ -144,14 +191,15 @@ def main():
         for m in MODELS:
             if vals[m] is not None:
                 means[m].append((t, vals[m]))
-    for label, keep in (("Среднее по 7 наборам (без bfcl — Claude его не проходит)", lambda t: t != "bfcl"),
+    for label, keep in (("Среднее по 7 наборам без gpqa (общие для всех, включая STRATA)", lambda t: t != "gpqa_diamond"),
+                        ("Среднее по 7 наборам (без bfcl — Claude его не проходит)", lambda t: t != "bfcl"),
                         ("Среднее по всем 8 наборам", lambda t: True)):
         row = []
         for m in MODELS:
             v = [x for t, x in means[m] if keep(t)]
             row.append(f"<td><b>{100*sum(v)/len(v):.1f}%</b></td>" if len(v) == sum(1 for t in TASKS if keep(t)) else "<td class=na>неполно</td>")
         P.append(f"<tr class=sum><td colspan=2>{label}</td>{''.join(row)}</tr>")
-    P.append("</table><p class=note>qwen3.8:27b выбыла 08.12 (заменена на qwen4); у неё пройдены только 2 набора — оставлены для справки.</p>")
+    P.append("</table><p class=note>qwen3.8:27b выбыла 08.12 (заменена на qwen4); у неё пройдены только 2 набора — оставлены для справки. qwen4 в STRATA: те же 50 задач и тот же лимит 16 384, сервер STRATA 0.2.29 (движок 0.1.77) через OpenAI-совместимый API; gpqa у STRATA есть при обоих лимитах — 16 384 (здесь) и 30 000 (таблица 1а).</p>")
 
     # gpqa с большим лимитом ответа
     first, long = gpqa_runs(STAGE1), gpqa_runs(LOGS / "gpqa30k")
@@ -159,9 +207,9 @@ def main():
              "<p>В 1-м прогоне ответ ограничен 16 384 токенами, и длинные рассуждения обрезались — модель не успевала дать ответ, "
              "задача шла в проваленные. Здесь те же 50 задач с лимитом 30 000 (контекст модели 32 768). Метка: <b>замер</b>.</p>"
              "<table><tr><th>Модель</th><th>Лимит 16 384: решено</th><th>обрезано</th><th>Лимит 30 000: решено</th><th>обрезано</th></tr>")
-    for m in MODELS[:3]:
+    for m in CMP:
         f = first.get(m); g = long.get(m)
-        fc = f"<td>{f[0]}/{f[2]}</td><td>{f[1]}</td>" if f else "<td class=na colspan=2>—</td>"
+        fc = f"<td>{f[0]}/{f[2]}</td><td>{f[1]}</td>" if f else "<td class=na colspan=2>не прогонялся</td>"
         gc = (f"<td><b>{g[0]}/{g[2]}</b></td><td>{g[1]}</td>" if g else
               ("<td class=na colspan=2>не прогонялась (в 1-м прогоне обрезано мало)</td>" if m == "qwen4-moe" else "<td class=na colspan=2>прогон не завершён</td>"))
         P.append(f"<tr><td>{e(SHORT[m])}</td>{fc}{gc}</tr>")
@@ -170,7 +218,7 @@ def main():
 
     # стабильность
     base = local_status()
-    trio = MODELS[:3]
+    trio = CMP
     again = {m: results(LOGS / "reruns", m) for m in trio}
     P.append("<h2 id=st>2. Стабильность: решено 3 раза из 3</h2>"
              "<p>Каждую задачу, решённую в 1-м прогоне, модель прошла ещё 2 раза. В ячейке — решено 3 из 3 (из 50) "
@@ -181,6 +229,8 @@ def main():
         row = []
         for m in trio:
             fr = res[m].get(t, {}); ag = again[m].get(t, {})
+            if not fr:
+                row.append("<td class=na>набор не прогонялся</td>"); continue
             k1 = sum(v[0] for v in fr.values())
             if k1 and not ag:
                 row.append("<td class=na>повтор не сделан</td>"); continue
@@ -196,16 +246,17 @@ def main():
     P.append("<h2 id=sp>3. Время и объём ответа на наборах</h2>"
              "<p>Минуты на весь набор (50 задач) и сколько токенов модель написала. Больше токенов — дольше «думает». "
              "Метка: <b>замер</b>, но сравнимы не все ячейки — см. примечание.</p>"
-             "<table><tr><th>Набор</th>" + "".join(f"<th>{e(SHORT[m])}<br><small>мин · тыс. токенов</small></th>" for m in MODELS[:3]) + "</tr>")
+             "<table><tr><th>Набор</th>" + "".join(f"<th>{e(SHORT[m])}<br><small>мин · тыс. токенов</small></th>" for m in CMP) + "</tr>")
     for t in TASKS:
         cells = []
-        for m in MODELS[:3]:
+        for m in CMP:
             x = stats.get((m, t))
             cells.append(f"<td>{x[0]/60:.0f} · {x[1]/1000:.0f}</td>" if x else "<td class=na>—</td>")
         P.append(f"<tr><td>{t}</td>{''.join(cells)}</tr>")
     P.append("</table><p class=note>Не сравнимы: humaneval и bigcodebench у QAT шли ночью параллельно с qwen3.8 (общая видеокарта) — "
              "время завышено. qwen4 работала с 10 слоями экспертов в ОЗУ (67 ток/с против ~150–188 у gemma4 целиком на GPU). "
-             "qwen4 пишет в 2–4 раза меньше токенов, поэтому по времени на набор близка к gemma4, несмотря на втрое меньшую скорость.</p>")
+             "qwen4 пишет в 2–4 раза меньше токенов, поэтому по времени на набор близка к gemma4, несмотря на втрое меньшую скорость. "
+             "STRATA: Balanced догонял 5 наборов после перезагрузки Windows 12.12 — условия те же.</p>")
 
     # память
     probe = load("effort-probe.json") or []
@@ -222,6 +273,8 @@ def main():
                          f"<td>{sum(x['done_reason'] == 'length' for x in r)}</td><td>{sum(x['tokens'] for x in r)//len(r)}</td>"
                          f"<td>{sum(x['seconds'] for x in r)//len(r)}</td></tr>")
         P.append("</table><p class=note>Режимы с размышлением дают 7–8 из 10; xhigh дороже и не точнее. Полный прогон на xhigh не делался.</p>")
+
+    P.append(strata_section())
 
     P.append("<h2 id=mem>4. Работа рядом с 4-битным судьёй (одновременно в видеопамяти)</h2>"
              "<p>RTX 4090: 24,5 ГБ, из них ~1,2 ГБ занято системой. Судья: <code>clef-q4</code> (Clef-flash 9B, Q4_K_M, 7,4 ГБ). "
@@ -325,7 +378,9 @@ def main():
     d1 = len(P)
     P.append("<h2 id=n>8. Чего не измерено</h2><ul>"
              "<li>Длинный контекст (тысячи токенов от OpenCode/Hermes) рядом с судьёй — видеопамять может не хватить в «впритык»-раскладках.</li>"
-             "<li>Повторы (стабильность) у qwen4: отменены после пробы режимов.</li>"
+             "<li>Повторы (стабильность) у qwen4 в Ollama (кроме bigcodebench) — таблица 2 у неё неполная. У обоих вариантов STRATA повторы сделаны по всем 7 наборам.</li>"
+             "<li>Скорость: единая проба одна (код Python, 512 токенов, медиана 3 прогонов) — на длинном контексте движки одной пробой не сравнивались.</li>"
+             "<li>gemma4 в STRATA не проверялась (у STRATA нет семейства gemma4). Ultra на 7 наборах не прогонялась.</li>"
              "<li>Судья на живых задачах из OpenCode/Hermes (сверка шла на задачах из тестовых наборов).</li>"
              "<li>Русский язык помимо mgsm; агентная работа с инструментами в живом OpenCode/Hermes.</li>"
              "<li>GLM — нет ключа.</li></ul>")
@@ -340,7 +395,7 @@ def main():
         print(out)
 
 
-NAV = "<nav><a href=#q>Качество</a><a href=#g30>gpqa 30k</a><a href=#st>Стабильность</a><a href=#sp>Время</a><a href=#qe>qwen4 effort</a><a href=#mem>Рядом с судьёй</a><a href=#j>Судья Q4</a><a href=#je>Судья vs эталон</a><a href=#c>Claude</a><a href=#d>Диск</a><a href=#n>Не измерено</a></nav>"
+NAV = "<nav><a href=#q>Качество</a><a href=#g30>gpqa 30k</a><a href=#st>Стабильность</a><a href=#sp>Время</a><a href=#qe>qwen4 effort</a><a href=#sb>STRATA</a><a href=#mem>Рядом с судьёй</a><a href=#j>Судья Q4</a><a href=#je>Судья vs эталон</a><a href=#c>Claude</a><a href=#d>Диск</a><a href=#n>Не измерено</a></nav>"
 PAGE = """<!DOCTYPE html><html lang=ru><head><meta charset=utf-8><title>Замеры моделей — model-router</title>
 <style>
 :root{{--bg:#fff;--fg:#1b1b1f;--dim:#6b6b76;--line:#e4e4ea;--best:#e3f4e8;--rec:#d6f0dd;--warn:#fff4d6;--accent:#2b5fd9}}
@@ -354,7 +409,7 @@ tr.rec td{{background:var(--rec);font-weight:600}} tr.warn td{{background:var(--
 .note{{color:var(--dim);font-size:13px}} nav a{{color:var(--accent);margin-right:14px}} code{{font-size:13px}}
 </style></head><body>
 <h1>Замеры моделей для маршрутизатора</h1>
-<p class=dim>Собрано {now} скриптом <code>bench/report_html.py</code> из логов <code>logs/inspect</code>. Inspect AI + inspect_evals, RTX 4090 24 ГБ, 64 ГБ ОЗУ, Ollama 0.40.21.</p>
+<p class=dim>Собрано {now} скриптом <code>bench/report_html.py</code> из логов <code>logs/inspect</code>. Inspect AI + inspect_evals, RTX 4090 24 ГБ, 64 ГБ ОЗУ, Ollama 0.40.21, STRATA 0.2.29 (github Niko1221/Strata).</p>
 {nav}
 {body}
 </body></html>"""
