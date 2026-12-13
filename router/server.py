@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import queue
+import random
 import re
 import threading
 import time
@@ -29,9 +30,14 @@ from . import claude_bridge, policy
 
 ROOT = Path(__file__).resolve().parents[1]
 LOG = ROOT / "logs" / "decisions.jsonl"
+SHADOW_LOG = ROOT / "logs" / "shadow.jsonl"
+SHADOW_LOCK = threading.Lock()
+SHADOW_COUNT = {}  # дата → число теневых вызовов (начальное значение — из SHADOW_LOG)
 OLLAMA = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
 JUDGE_MODEL = os.environ.get("JUDGE_MODEL", "clef-router")
 LOCAL_MODEL = os.environ.get("LOCAL_MODEL", "gemma4:26b")
+# Свой OpenAI-совместимый адрес локальной модели (например STRATA); пусто — Ollama.
+LOCAL_BASE_URL = os.environ.get("LOCAL_BASE_URL", "")
 TIERS = policy.load_tiers()
 # Единственный признак вопроса маршрутизатора — им заканчивается каждое такое сообщение.
 ASK_MARK = "[router] Куда отправить?"
@@ -204,7 +210,8 @@ def history_text(messages, limit=6000):
 
 def execute(tier, effort, body, messages, conv_id, workdir):
     if tier == "local":
-        return run_openai(OLLAMA + "/v1", LOCAL_MODEL, body)
+        return run_openai(LOCAL_BASE_URL or OLLAMA + "/v1", LOCAL_MODEL, body,
+                          os.environ.get("LOCAL_API_KEY") or None)
     if tier == "glm":
         if not os.environ.get("GLM_API_KEY"):
             options = [t for t in TIERS["ladder"] if t != "glm"]
@@ -227,9 +234,56 @@ def execute(tier, effort, body, messages, conv_id, workdir):
     return completion(header + result["text"], f"claude-{tier}")
 
 
+# ---------- Личные данные и «выше» ----------
+# Решение пользователя 14.12.2026: если у задачи признак личных данных и «выше» ведёт её из local/GLM в Claude,
+# маршрутизатор сначала спрашивает. «да» — подъём; «нет» — задача остаётся, в Claude ничего не уходит.
+PRIVATE_TAG = "[router·личное]"
+CLAUDE_TIERS = {"haiku", "sonnet", "opus"}
+
+
+def is_private(decision):
+    return bool(decision) and (decision.get("reason") == "private"
+                               or (decision.get("p_private") or 0) > policy.PRIVATE_THRESHOLD)
+
+
+def is_private_question(message):
+    return message.get("role") == "assistant" and text_of(message).startswith(PRIVATE_TAG)
+
+
+def private_reply(messages):
+    if len(messages) >= 2 and messages[-1].get("role") == "user" and is_private_question(messages[-2]):
+        word = _word(messages[-1])
+        return "yes" if word in SHADOW_YES else "no" if word in SHADOW_NO else None
+    return None
+
+
+def clean_private(messages):
+    """Вопрос, ответ «да»/«нет» и наше подтверждение исполнителю не нужны. После «нет» убирается и «выше» —
+    отвергнутый ответ тогда остаётся в разговоре: подъёма не было."""
+    clean = []
+    for i, message in enumerate(messages):
+        if is_private_question(message):
+            continue
+        if message.get("role") == "user" and i and is_private_question(messages[i - 1]):
+            word = _word(message)
+            if word in SHADOW_NO and clean and is_escalation(clean[-1]):
+                clean.pop()
+            if word in SHADOW_YES | SHADOW_NO:
+                continue
+        clean.append(message)
+    return clean
+
+
 def route(body, workdir, session=None):
     raw = body.get("messages") or []
     requested = (body.get("model") or "auto").split("/")[-1]
+    reply = shadow_reply(raw)
+    raw = clean_shadow(raw)
+    private_answer = private_reply(raw)
+    if private_answer == "no":
+        return completion(PRIVATE_TAG + " Хорошо, в Claude не отправляю: в задаче признак личных данных. "
+                          "Прошлый ответ остаётся; уточните задачу или выберите модель вручную.", "router")
+    raw = clean_private(raw)
     chosen = pending_choice(raw)
     escalated = escalation_from(raw)
     messages = strip_router_turns(raw)
@@ -249,8 +303,18 @@ def route(body, workdir, session=None):
         if step is None:
             return completion("Выше некуда: ответ уже дала верхняя ступень (Opus · effort max). "
                               "Уточните задачу или разбейте её на части.", "router")
+        before = lease_get(lease_key)
+        if before is None and escalated[0] not in CLAUDE_TIERS:  # лист истёк — признак спросим заново
+            before = policy.ask_judge(task, OLLAMA + "/v1/systemone", JUDGE_MODEL, TIERS,
+                                      history=history_text(messages))
+        private = is_private(before)
+        if private and escalated[0] not in CLAUDE_TIERS and step[0] in CLAUDE_TIERS and private_answer != "yes":
+            return completion(f"{PRIVATE_TAG} В задаче признак личных данных, а следующая ступень — Claude "
+                              f"{step[0].capitalize()}. Отправить её туда? Ответьте «да» или «нет».", "router")
         decision = {"action": "route", "tier": step[0], "effort": step[1] or "medium",
                     "reason": "escalation", "from": list(escalated)}
+        if private:  # признак идёт со ступенью дальше — для журнала и тени
+            decision["p_private"] = (before or {}).get("p_private")
         lease_put(lease_key, decision)
     elif requested.replace("claude-", "") in TIERS["ladder"]:
         decision = {"action": "route", "tier": requested.replace("claude-", ""), "reason": "explicit_model"}
@@ -259,16 +323,200 @@ def route(body, workdir, session=None):
         # реплики пользователя идут на тот же ярус; судья спрашивается раз на реплику.
         decision = lease_get(lease_key)
         if decision is None:
+            started = time.time()
             decision = policy.ask_judge(task, OLLAMA + "/v1/systemone", JUDGE_MODEL, TIERS,
                                         history=history_text(messages))
+            judge_s = round(time.time() - started, 2)
+            if shadow_should_ask(decision, requested, messages):
+                decision = {**decision, "shadow": "pending", "shadow_task": task,
+                            "shadow_history": history_text(messages)}
+                lease_put(lease_key, decision)
+                log({"conv": conv_id, "task_head": task[:200], "requested": requested, "judge_s": judge_s,
+                     **{k: v for k, v in decision.items() if k not in ("shadow_task", "shadow_history")}})
+                return completion(shadow_question(), "router")
             if decision["action"] == "route":
                 lease_put(lease_key, decision)
+            decision = {**decision, "judge_s": judge_s}
+        elif decision.get("shadow") == "pending":
+            decision = {**decision, "shadow": reply == "yes"}
+            lease_put(lease_key, decision)
     tier, effort = decision.get("tier"), decision.get("effort") or "medium"
-    log({"conv": conv_id, "task_head": task[:200], "requested": requested, **decision})
+    log({"conv": conv_id, "task_head": task[:200], "requested": requested,
+         **{k: v for k, v in decision.items() if k not in ("shadow_task", "shadow_history")}})
     if decision["action"] == "ask":
         return completion(ask_message(decision["explanation"], decision.get("options") or TIERS["ladder"]),
                           "router")
-    return execute(tier, effort, body, messages, conv_id, workdir)
+    result = execute(tier, effort, body, messages, conv_id, workdir)
+    return shadow_after(decision, lease_key, messages, result, conv_id)
+
+
+# ---------- Теневой режим ----------
+# Раз в SHADOW_EVERY задач, которые судья оставил на local, маршрутизатор до запуска спрашивает пользователя,
+# включить ли на этой задаче тень. «да» — local отвечает как обычно, а та же задача в фоне уходит в SHADOW_TIER;
+# пара ложится в logs/shadow.jsonl, разбор — bench/shadow_review.py. Любой другой ответ — без тени.
+# Настройки (.env): SHADOW_EVERY (0 — не спрашивать), SHADOW_TIER (sonnet), SHADOW_EFFORT (medium),
+# SHADOW_DAILY_LIMIT — потолок теневых вызовов Claude в сутки (20).
+SHADOW_TAG = "[router·тень]"
+SHADOW_YES = {"да", "yes", "ага", "давай"}
+SHADOW_NO = {"нет", "no", "не надо"}
+SKIP_SHADOW_REASONS = {"private", "user_choice", "escalation", "explicit_model"}
+SHADOW_SEEN = [0]  # задач, подходящих для тени, с запуска сервера
+
+
+def shadow_settings():
+    return {"every": int(os.environ.get("SHADOW_EVERY") or 0),
+            "tier": os.environ.get("SHADOW_TIER") or "sonnet",
+            "effort": os.environ.get("SHADOW_EFFORT") or "medium",
+            "daily": int(os.environ.get("SHADOW_DAILY_LIMIT") or 20)}
+
+
+def shadow_used_today(today):
+    with SHADOW_LOCK:
+        if today not in SHADOW_COUNT:
+            try:
+                lines = SHADOW_LOG.read_text(encoding="utf-8").splitlines()
+            except OSError:
+                lines = []
+            SHADOW_COUNT[today] = sum(1 for line in lines if line.startswith('{"date": "' + today))
+        return SHADOW_COUNT[today]
+
+
+def shadow_reserve(limit, today):
+    """Занять место в суточном потолке; False — потолок исчерпан."""
+    shadow_used_today(today)
+    with SHADOW_LOCK:
+        if SHADOW_COUNT[today] >= limit:
+            return False
+        SHADOW_COUNT[today] += 1
+        return True
+
+
+def _word(message):
+    return text_of(message).strip().lower().strip(".!")
+
+
+def is_shadow_question(message):
+    return message.get("role") == "assistant" and text_of(message).startswith(SHADOW_TAG)
+
+
+def shadow_reply(messages):
+    """«yes»/«no» — пользователь только что ответил на вопрос о тени; None — нет такого ответа."""
+    if len(messages) >= 2 and messages[-1].get("role") == "user" and is_shadow_question(messages[-2]):
+        word = _word(messages[-1])
+        return "yes" if word in SHADOW_YES else "no" if word in SHADOW_NO else None
+    return None
+
+
+def clean_shadow(messages):
+    """Исполнитель и судья не видят теневой режим: ни вопроса, ни ответа «да»/«нет» на него.
+    Ответ другими словами остаётся — это новая реплика пользователя (тень на прошлой задаче не включается)."""
+    clean = []
+    for i, message in enumerate(messages):
+        if is_shadow_question(message):
+            continue
+        if message.get("role") == "user" and i and is_shadow_question(messages[i - 1]) \
+                and _word(message) in SHADOW_YES | SHADOW_NO:
+            continue
+        clean.append(message)
+    return clean
+
+
+def shadow_eligible(decision, requested, messages):
+    """Тень — для обычной реплики, которую судья оставил на local. Не для личных данных (они не уходят в
+    Claude), не для выбора модели вручную или словом «выше», не для шагов инструментов."""
+    if decision.get("action") != "route" or decision.get("tier") != "local" or requested != "auto":
+        return False
+    if decision.get("reason") in SKIP_SHADOW_REASONS:
+        return False
+    if (decision.get("p_private") or 0) > policy.PRIVATE_THRESHOLD:
+        return False
+    return bool(messages) and messages[-1].get("role") == "user"
+
+
+def shadow_should_ask(decision, requested, messages):
+    settings = shadow_settings()
+    if settings["every"] <= 0 or not shadow_eligible(decision, requested, messages):
+        return False
+    with SHADOW_LOCK:
+        SHADOW_SEEN[0] += 1
+        due = SHADOW_SEEN[0] % settings["every"] == 0
+    return due and shadow_used_today(time.strftime("%Y-%m-%d")) < settings["daily"]
+
+
+def shadow_question():
+    tier = shadow_settings()["tier"]
+    return (f"{SHADOW_TAG} Задача пойдёт на локальную модель. Включить на ней теневой режим? "
+            f"Тогда та же задача в фоне уйдёт ещё и в {tier}, ответы сравним потом; вы увидите только ответ "
+            "локальной. Ответьте «да» или «нет».")
+
+
+WORK_ITEM_LIMIT = 20000   # знаков на один результат инструмента — догадка
+WORK_TOTAL_LIMIT = 150000  # знаков на весь ход работы — догадка, чтобы запрос к Claude не раздувался
+
+
+def work_transcript(messages):
+    """Ход работы local по текущей задаче: вызовы инструментов и их результаты после последней реплики
+    пользователя — тени это даётся текстом, чтобы она знала то же, что прочитала local."""
+    last_user = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=-1)
+    parts = []
+    for message in messages[last_user + 1:]:
+        if message.get("role") == "assistant":
+            if text_of(message).strip():
+                parts.append("Пояснение local: " + text_of(message).strip())
+            for call in message.get("tool_calls") or []:
+                fn = call.get("function") or {}
+                parts.append(f"→ вызов {fn.get('name', '?')}({fn.get('arguments', '')})")
+        elif message.get("role") == "tool":
+            body = text_of(message)
+            if len(body) > WORK_ITEM_LIMIT:
+                body = body[:WORK_ITEM_LIMIT] + f"\n…[обрезано: ещё {len(body) - WORK_ITEM_LIMIT} знаков]"
+            parts.append("← результат:\n" + body)
+    work = "\n\n".join(parts)
+    if len(work) > WORK_TOTAL_LIMIT:
+        work = work[:WORK_TOTAL_LIMIT] + "\n…[ход работы обрезан]"
+    return work
+
+
+def shadow_after(decision, lease_key, messages, result, conv_id):
+    """Согласие было — когда local дал текстовый ответ (конец задачи), тень запускается один раз."""
+    if decision.get("shadow") is not True or decision.get("shadow_done") or decision.get("tier") != "local":
+        return result
+    message = ((result or {}).get("choices") or [{}])[0].get("message") or {}
+    if not (isinstance(message.get("content"), str) and message["content"].strip()) or message.get("tool_calls"):
+        return result  # шаг инструментов — ждём итогового ответа
+    lease_put(lease_key, {**decision, "shadow_done": True})
+    settings = shadow_settings()
+    if not shadow_reserve(settings["daily"], time.strftime("%Y-%m-%d")):
+        return result
+    turns = user_turns(messages)
+    asked = [m for m in messages if m.get("role") in ("user", "assistant")]
+    spawn(run_shadow, {
+        "date": time.strftime("%Y-%m-%d"), "time": time.strftime("%H:%M:%S"), "conv": conv_id,
+        "task": decision.get("shadow_task") or (turns[-1] if turns else ""),
+        "history": decision.get("shadow_history", history_text(asked)),
+        "work": work_transcript(messages),
+        "local_model": LOCAL_MODEL, "local": message["content"],
+        "shadow_tier": settings["tier"], "shadow_effort": settings["effort"],
+        "judge": {k: decision.get(k) for k in ("reason", "domain", "p_private")}})
+    return result
+
+
+def spawn(fn, *args):
+    threading.Thread(target=fn, args=args, daemon=True).start()
+
+
+def run_shadow(record):
+    started = time.time()
+    try:
+        record["shadow"] = claude_bridge.shadow(record["task"], record["shadow_tier"], record["shadow_effort"],
+                                                history=record["history"], work=record.get("work", ""))
+    except Exception as error:
+        record["error"] = repr(error)[:300]
+    record["shadow_s"] = round(time.time() - started, 1)
+    with SHADOW_LOCK:
+        SHADOW_LOG.parent.mkdir(exist_ok=True)
+        with open(SHADOW_LOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
 def safe_route(body, workdir, session=None):
@@ -353,13 +601,14 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global OLLAMA, JUDGE_MODEL, LOCAL_MODEL
+    global OLLAMA, JUDGE_MODEL, LOCAL_MODEL, LOCAL_BASE_URL
     load_env()  # .env читается до того, как берутся настройки, — иначе действуют значения по умолчанию
     OLLAMA = os.environ.get("OLLAMA_BASE_URL", OLLAMA)
     JUDGE_MODEL = os.environ.get("JUDGE_MODEL", JUDGE_MODEL)
     LOCAL_MODEL = os.environ.get("LOCAL_MODEL", LOCAL_MODEL)
+    LOCAL_BASE_URL = os.environ.get("LOCAL_BASE_URL", LOCAL_BASE_URL)
     port = int(os.environ.get("ROUTER_PORT", "4000"))
-    print(f"router on http://127.0.0.1:{port}/v1  judge={JUDGE_MODEL} local={LOCAL_MODEL}", flush=True)
+    print(f"router on http://127.0.0.1:{port}/v1  judge={JUDGE_MODEL} local={LOCAL_MODEL} at {LOCAL_BASE_URL or OLLAMA}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
 
 

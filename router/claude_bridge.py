@@ -78,6 +78,12 @@ def run(task, tier, effort, conv_id, cwd, history=""):
         command += ["--session-id", known]
         if history:
             prompt = f"Прежние ходы этого разговора (вели другие модели):\n{history}\n\nТекущая задача:\n{task}"
+    result = _call(command, prompt, cwd)
+    _remember(conv_id, result.get("session_id") or known)
+    return {"text": result.get("result") or "", "session_id": result.get("session_id") or known}
+
+
+def _call(command, prompt, cwd):
     done = subprocess.run(command + [prompt], cwd=cwd, env=_clean_env(), capture_output=True,
                           text=True, encoding="utf-8", timeout=TIMEOUT_S)
     try:
@@ -86,5 +92,23 @@ def run(task, tier, effort, conv_id, cwd, history=""):
         raise RuntimeError(f"claude exit {done.returncode}: {(done.stderr or done.stdout)[:300]}")
     if result.get("is_error"):
         raise RuntimeError(f"Claude Code: {result.get('result')}")
-    _remember(conv_id, result.get("session_id") or known)
-    return {"text": result.get("result") or "", "session_id": result.get("session_id") or known}
+    return result
+
+
+SHADOW_CWD = STATE.parent / "shadow-cwd"
+
+
+def shadow(task, tier, effort, history="", work=""):
+    """Теневой ответ для сравнения с локальным: только текст. Без инструментов (`--tools ""`) — ничего
+    не читает и не меняет в проекте; без сохранения сессии — не смешивается с сессиями разговора;
+    в пустом каталоге — без CLAUDE.md проекта. Флаги сверены с `claude --help` 2.1.345."""
+    command = [claude_exe(), "-p", "--model", MODELS[tier], "--output-format", "json",
+               "--tools", "", "--no-session-persistence"]
+    if effort in ("low", "medium", "high", "max"):
+        command += ["--effort", effort]
+    prompt = f"Прежние ходы этого разговора:\n{history}\n\nТекущая задача:\n{task}" if history else task
+    if work:  # что local прочитала инструментами по этой задаче — тени то же самое, для честного сравнения
+        prompt += ("\n\nЧто уже сделано и прочитано в проекте по этой задаче (вызовы инструментов и их результаты):\n"
+                   f"{work}\n\nИнструментов у тебя нет: ответь на задачу текстом, опираясь на эти результаты.")
+    SHADOW_CWD.mkdir(parents=True, exist_ok=True)
+    return _call(command, prompt, str(SHADOW_CWD)).get("result") or ""

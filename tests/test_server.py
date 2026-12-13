@@ -67,6 +67,15 @@ class Conversation(unittest.TestCase):
         run.assert_not_called()
         self.assertIn(server.ASK_MARK, msg)
 
+    def test_local_goes_to_local_base_url_when_set(self):
+        with mock.patch.object(server, "run_openai", return_value={}) as run_openai:
+            with mock.patch.object(server, "LOCAL_BASE_URL", "http://127.0.0.1:8090/v1"):
+                server.execute("local", "medium", {"messages": []}, [], "c", None)
+            self.assertEqual(run_openai.call_args[0][0], "http://127.0.0.1:8090/v1")
+            with mock.patch.object(server, "LOCAL_BASE_URL", ""):
+                server.execute("local", "medium", {"messages": []}, [], "c", None)
+            self.assertEqual(run_openai.call_args[0][0], server.OLLAMA + "/v1")
+
     def test_two_conversations_same_first_line_differ_by_workdir(self):
         messages = [{"role": "user", "content": "привет"}]
         self.assertNotEqual(server.conversation_id(messages, "D:/a"), server.conversation_id(messages, "D:/b"))
@@ -188,3 +197,227 @@ class Explain(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Shadow(unittest.TestCase):
+    """Теневой режим: раз в SHADOW_EVERY задач на local — вопрос до запуска; тень только после «да»."""
+
+    def setUp(self):
+        import tempfile
+        server.LEASES.clear()
+        server.SHADOW_COUNT.clear()
+        server.SHADOW_SEEN[0] = 0
+        self.tmp = Path(tempfile.mkdtemp())
+        self.shadowed, self.sent, self.judged, self.work = [], [], [], []
+        self.answer = None
+        patches = [
+            mock.patch.object(server, "log", lambda record: None),
+            mock.patch.object(server, "SHADOW_LOG", self.tmp / "shadow.jsonl"),
+            mock.patch.object(server, "run_openai", self.fake_openai),
+            mock.patch.object(server, "spawn", lambda fn, *args: fn(*args)),  # без потока — для проверки
+            mock.patch.object(server.claude_bridge, "shadow", self.fake_shadow),
+            mock.patch.object(server.policy, "ask_judge", self.fake_judge),
+            mock.patch.dict(server.os.environ, {"SHADOW_EVERY": "1", "SHADOW_DAILY_LIMIT": "20"}),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.verdict = {"action": "route", "tier": "local", "effort": "medium", "reason": "cascade_start",
+                        "domain": "code", "p_private": 0.01}
+
+    def fake_openai(self, base_url, model, body, api_key=None):
+        self.sent.append([server.text_of(m) for m in body["messages"]])
+        return self.answer or server.completion("ответ local", model)
+
+    def fake_judge(self, task, *args, **kwargs):
+        self.judged.append(task)
+        return dict(self.verdict)
+
+    def fake_shadow(self, task, tier, effort, history="", work=""):
+        self.shadowed.append((task, tier, history))
+        self.work.append(work)
+        return "ответ sonnet"
+
+    def ask(self, messages, model="auto"):
+        return text(server.route({"model": model, "messages": messages}, "D:/p"))
+
+    def records(self):
+        path = self.tmp / "shadow.jsonl"
+        return [server.json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+    def test_shadow_sees_what_local_read_with_tools(self):
+        task = {"role": "user", "content": "почему падает тест"}
+        question = self.ask([task])
+        yes = [task, {"role": "assistant", "content": question}, {"role": "user", "content": "да"}]
+        call = {"role": "assistant", "content": None, "tool_calls": [
+            {"id": "1", "type": "function", "function": {"name": "read", "arguments": '{"path": "a.py"}'}}]}
+        self.answer = {"choices": [{"message": call}]}
+        self.ask(yes)                                   # local просит прочитать файл
+        self.answer = None
+        self.ask(yes + [call, {"role": "tool", "tool_call_id": "1", "content": "def f(): return 1/0"}])
+        self.assertIn('→ вызов read({"path": "a.py"})', self.work[-1])
+        self.assertIn("def f(): return 1/0", self.work[-1])
+        self.assertIn("def f(): return 1/0", self.records()[0]["work"])
+
+    def test_long_tool_result_is_cut(self):
+        msgs = [{"role": "user", "content": "x"},
+                {"role": "tool", "tool_call_id": "1", "content": "я" * (server.WORK_ITEM_LIMIT + 50)}]
+        work = server.work_transcript(msgs)
+        self.assertIn("обрезано: ещё 50 знаков", work)
+        self.assertLess(len(work), server.WORK_ITEM_LIMIT + 200)
+
+    def test_question_comes_before_local_runs(self):
+        question = self.ask([{"role": "user", "content": "напиши функцию"}])
+        self.assertTrue(question.startswith(server.SHADOW_TAG))
+        self.assertEqual(self.sent, [])          # local ещё не запускался
+        self.assertEqual(self.shadowed, [])
+
+    def test_yes_runs_local_then_shadow_and_models_never_see_the_question(self):
+        task = {"role": "user", "content": "напиши функцию"}
+        question = self.ask([task])
+        answer = self.ask([task, {"role": "assistant", "content": question}, {"role": "user", "content": "да"}])
+        self.assertEqual(answer, "ответ local")
+        self.assertEqual(self.sent, [["напиши функцию"]])
+        self.assertEqual(self.judged, ["напиши функцию"])  # судья спрошен один раз
+        self.assertEqual(self.shadowed, [("напиши функцию", "sonnet", "")])
+        rec = self.records()[0]
+        self.assertEqual((rec["local"], rec["shadow"], rec["judge"]["domain"]), ("ответ local", "ответ sonnet", "code"))
+
+    def test_no_runs_local_without_shadow(self):
+        task = {"role": "user", "content": "напиши функцию"}
+        question = self.ask([task])
+        answer = self.ask([task, {"role": "assistant", "content": question}, {"role": "user", "content": "нет"}])
+        self.assertEqual(answer, "ответ local")
+        self.assertEqual(self.sent, [["напиши функцию"]])
+        self.assertEqual(self.shadowed, [])
+
+    def test_other_reply_is_a_new_message_without_shadow(self):
+        task = {"role": "user", "content": "напиши функцию"}
+        question = self.ask([task])
+        with mock.patch.dict(server.os.environ, {"SHADOW_EVERY": "0"}):
+            self.ask([task, {"role": "assistant", "content": question}, {"role": "user", "content": "на Python"}])
+        self.assertEqual(self.sent, [["напиши функцию", "на Python"]])
+        self.assertEqual(self.shadowed, [])
+
+    def test_asks_every_fifth_task(self):
+        with mock.patch.dict(server.os.environ, {"SHADOW_EVERY": "5"}):
+            asked = [self.ask([{"role": "user", "content": f"задача {i}"}]).startswith(server.SHADOW_TAG)
+                     for i in range(10)]
+        self.assertEqual(asked, [False] * 4 + [True] + [False] * 4 + [True])
+
+    def test_shadow_waits_for_final_text_answer_of_agent_loop(self):
+        task = {"role": "user", "content": "прочитай файл"}
+        question = self.ask([task])
+        self.answer = {"choices": [{"message": {"role": "assistant", "content": "",
+                                                "tool_calls": [{"id": "1"}]}}]}
+        convo = [task, {"role": "assistant", "content": question}, {"role": "user", "content": "да"}]
+        self.ask(convo)
+        self.assertEqual(self.shadowed, [])
+        self.answer = None
+        self.ask(convo + [{"role": "assistant", "content": None, "tool_calls": [{"id": "1"}]},
+                          {"role": "tool", "tool_call_id": "1", "content": "текст"}])
+        self.ask(convo + [{"role": "assistant", "content": None, "tool_calls": [{"id": "1"}]},
+                          {"role": "tool", "tool_call_id": "1", "content": "текст"}])
+        self.assertEqual(self.shadowed, [("прочитай файл", "sonnet", "")])  # один раз, по итоговому ответу
+
+    def test_private_task_is_never_offered(self):
+        self.verdict.update(reason="cascade_start", p_private=0.9)
+        answer = self.ask([{"role": "user", "content": "мой паспорт 1234"}])
+        self.assertEqual(answer, "ответ local")
+        self.assertEqual(self.shadowed, [])
+
+    def test_off_by_default_and_for_manual_model(self):
+        with mock.patch.dict(server.os.environ, {"SHADOW_EVERY": ""}):
+            self.assertEqual(self.ask([{"role": "user", "content": "x"}]), "ответ local")
+        self.assertEqual(self.ask([{"role": "user", "content": "y"}], model="local"), "ответ local")
+
+    def test_no_question_when_daily_limit_is_used_up(self):
+        today = server.time.strftime("%Y-%m-%d")
+        (self.tmp / "shadow.jsonl").write_text(
+            "".join(server.json.dumps({"date": today, "task": str(i)}, ensure_ascii=False) + "\n" for i in range(3)),
+            encoding="utf-8")
+        with mock.patch.dict(server.os.environ, {"SHADOW_DAILY_LIMIT": "3"}):
+            self.assertEqual(self.ask([{"role": "user", "content": "x"}]), "ответ local")
+
+
+class ShadowBridge(unittest.TestCase):
+    def test_shadow_has_no_tools_no_session_and_empty_cwd(self):
+        from router import claude_bridge
+        done = mock.Mock(stdout='{"result": "ok", "session_id": "s"}', stderr="", returncode=0)
+        with mock.patch.object(claude_bridge.subprocess, "run", return_value=done) as run, \
+                mock.patch.object(claude_bridge, "_remember") as remember:
+            self.assertEqual(claude_bridge.shadow("t", "sonnet", "medium"), "ok")
+        command = run.call_args[0][0]
+        self.assertEqual(command[command.index("--tools") + 1], "")
+        self.assertIn("--no-session-persistence", command)
+        self.assertNotIn("--resume", command)
+        self.assertEqual(run.call_args.kwargs["cwd"], str(claude_bridge.SHADOW_CWD))
+        remember.assert_not_called()
+        with mock.patch.object(claude_bridge.subprocess, "run", return_value=done) as run:
+            claude_bridge.shadow("t", "sonnet", "medium", work="← результат:\nсодержимое a.py")
+        self.assertIn("содержимое a.py", run.call_args[0][0][-1])
+
+
+class PrivateEscalation(unittest.TestCase):
+    """«выше» на задаче с признаком личных данных: перед первой ступенью Claude — вопрос пользователю."""
+
+    def setUp(self):
+        server.LEASES.clear()
+        self.claude = []
+        patches = [
+            mock.patch.object(server, "log", lambda record: None),
+            mock.patch.object(server, "run_openai", lambda *a, **k: server.completion("ответ local", "qwen")),
+            mock.patch.object(server.policy, "ask_judge", lambda *a, **k: dict(self.verdict)),
+            mock.patch.object(server.claude_bridge, "run", self.fake_claude),
+            mock.patch.dict(server.os.environ, {"SHADOW_EVERY": "0", "GLM_API_KEY": ""}),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.verdict = {"action": "route", "tier": "local", "effort": "medium", "reason": "private",
+                        "p_private": 0.9}
+
+    def fake_claude(self, task, tier, effort, conv_id, cwd, history=""):
+        self.claude.append((task, tier))
+        return {"text": "ответ claude", "session_id": "s"}
+
+    def ask(self, messages):
+        return text(server.route({"model": "auto", "messages": messages}, "D:/p"))
+
+    def first(self):
+        task = {"role": "user", "content": "разбери мой договор"}
+        return [task, {"role": "assistant", "content": self.ask([task])}, {"role": "user", "content": "выше"}]
+
+    def test_up_on_private_task_asks_before_claude(self):
+        question = self.ask(self.first())
+        self.assertTrue(question.startswith(server.PRIVATE_TAG))
+        self.assertIn("Claude Haiku", question)
+        self.assertEqual(self.claude, [])
+
+    def test_yes_sends_to_claude(self):
+        convo = self.first()
+        convo += [{"role": "assistant", "content": self.ask(convo)}, {"role": "user", "content": "да"}]
+        self.assertIn("ответ claude", self.ask(convo))
+        self.assertEqual(self.claude, [("разбери мой договор", "haiku")])
+
+    def test_no_keeps_task_away_from_claude_and_answer_in_history(self):
+        convo = self.first()
+        convo += [{"role": "assistant", "content": self.ask(convo)}, {"role": "user", "content": "нет"}]
+        ack = self.ask(convo)
+        self.assertIn("не отправляю", ack)
+        self.assertEqual(self.claude, [])
+        later = convo + [{"role": "assistant", "content": ack}, {"role": "user", "content": "сократи"}]
+        cleaned = server.clean_private(server.clean_shadow(later))
+        self.assertEqual([server.text_of(m) for m in cleaned], ["разбери мой договор", "ответ local", "сократи"])
+
+    def test_not_private_goes_up_without_question(self):
+        self.verdict.update(reason="cascade_start", p_private=0.01)
+        self.assertIn("ответ claude", self.ask(self.first()))
+        self.assertEqual(self.claude, [("разбери мой договор", "haiku")])
+
+    def test_already_in_claude_goes_further_without_question(self):
+        convo = self.first()
+        convo += [{"role": "assistant", "content": self.ask(convo)}, {"role": "user", "content": "да"}]
+        answer = self.ask(convo)
+        self.ask(convo + [{"role": "assistant", "content": answer}, {"role": "user", "content": "выше"}])
+        self.assertEqual([t for _, t in self.claude], ["haiku", "haiku"])  # haiku·medium → haiku·high
