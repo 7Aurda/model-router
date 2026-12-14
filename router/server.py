@@ -616,7 +616,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.path.rstrip("/").endswith("/chat/completions"):
             return self._json(404, {"error": "not found"})
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        raw = self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}"
+        try:
+            body = json.loads(raw.decode("utf-8-sig"))  # -sig: BOM в начале тела — тоже UTF-8
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return self._json(400, {"error": {"message": "Тело запроса должно быть в кодировке UTF-8 "
+                                                          "(JSON в теле, как в OpenAI).", "type": "invalid_request_error"}})
         workdir = (self.headers.get("X-Workdir") or workdir_from_system(body.get("messages") or [])
                    or os.environ.get("ROUTER_WORKDIR") or None)
         session = self.headers.get("x-opencode-session-id")

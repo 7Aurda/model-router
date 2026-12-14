@@ -451,5 +451,56 @@ class ExecutorError(unittest.TestCase):
         self.assertIn("400", text)
 
 
+class BadEncoding(unittest.TestCase):
+    """Тело POST не в UTF-8 (кириллица в cp1251): сервер отвечает 400 в формате OpenAI, а не рвёт соединение."""
+
+    @classmethod
+    def setUpClass(cls):
+        from http.server import ThreadingHTTPServer
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.port = cls.httpd.server_address[1]
+        import threading
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+
+    def post(self, raw):
+        import json as jsonlib
+        import urllib.error
+        import urllib.request
+        request = urllib.request.Request(f"http://127.0.0.1:{self.port}/v1/chat/completions", data=raw,
+                                         method="POST", headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=5):
+                self.fail("ожидался HTTP 400, соединение не оборвано")
+        except urllib.error.HTTPError as error:
+            return error.code, jsonlib.loads(error.read().decode("utf-8"))
+
+    def test_cp1251_body_gets_openai_400(self):
+        raw = '{"messages": [{"role": "user", "content": "привет"}]}'.encode("cp1251")
+        code, payload = self.post(raw)
+        self.assertEqual(code, 400)
+        self.assertIn("UTF-8", payload["error"]["message"])
+
+    def test_utf8_bom_body_is_accepted(self):
+        """BOM в начале тела (так шлют некоторые клиенты, например PowerShell) — это UTF-8, не ошибка."""
+        import urllib.request
+        raw = b"\xef\xbb\xbf" + '{"messages": [{"role": "user", "content": "привет"}]}'.encode("utf-8")
+        request = urllib.request.Request(f"http://127.0.0.1:{self.port}/v1/chat/completions", data=raw,
+                                         method="POST", headers={"Content-Type": "application/json"})
+        with mock.patch.object(server, "safe_route", return_value=server.completion("ок", "local")) as routed:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                self.assertEqual(response.status, 200)
+        self.assertEqual(routed.call_args[0][0]["messages"][0]["content"], "привет")
+
+    def test_broken_utf8_body_gets_openai_400(self):
+        code, payload = self.post(b'{"messages": [{"role": "user", "content": "\xff\xfe"}]}')
+        self.assertEqual(code, 400)
+        self.assertIn("UTF-8", payload["error"]["message"])
+
+
 if __name__ == "__main__":
     unittest.main()
