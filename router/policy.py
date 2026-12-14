@@ -91,13 +91,26 @@ def _top_two(probs):
     return ranked[:2]
 
 
+def _side_choice(answers, name, options):
+    """effort и domain на маршрут не влияют: кривой ответ — None, а не отказ от всего решения."""
+    try:
+        return _choice(answers, name, options)[0]
+    except ValueError:
+        return None
+
+
 def decide(answers, tiers=None, threshold=CONFIDENCE_THRESHOLD):
     """Ответ судьи → {"action": "route", "tier": ...}: local, либо уверенная подсказка судьи."""
     tiers = tiers or load_tiers()
-    tier, tier_probs, tier_conf = _choice(answers, "tier", tiers["tier"])
-    effort, _, _ = _choice(answers, "effort", tiers["effort"])
-    domain, _, _ = _choice(answers, "domain", tiers["domain"])
-    p_private = _noul(answers, "private")
+    p_private = _noul(answers, "private")   # первым: признак личных данных не должен пропасть из-за других ответов
+    try:
+        tier, tier_probs, tier_conf = _choice(answers, "tier", tiers["tier"])
+    except ValueError as error:
+        if p_private > PRIVATE_THRESHOLD:
+            return {**judge_unavailable(type(error).__name__), "p_private": round(p_private, 3)}
+        raise
+    effort = _side_choice(answers, "effort", tiers["effort"])
+    domain = _side_choice(answers, "domain", tiers["domain"])
     base = {"effort": effort, "domain": domain, "p_private": round(p_private, 3),
             "tier_probabilities": tier_probs, "confidence": tier_conf,
             "version": tiers["version"]}

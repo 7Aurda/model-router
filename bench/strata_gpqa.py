@@ -23,7 +23,7 @@ def main(model):
     if model not in served:
         raise SystemExit(f"Strata отдаёт {served}, а не {model}")
     os.environ["STRATA_BASE_URL"] = BASE
-    os.environ.setdefault("STRATA_API_KEY", "local")
+    os.environ.setdefault("STRATA_API_KEY", __import__("strata_ctl").key())
     P.say(f"  strata/{model} · gpqa_diamond, лимит ответа 30000")
     P.inspect_eval("gpqa_diamond", f"openai-api/strata/{model}", OUT,
                    ["--limit", "50", "--sample-shuffle", "42", "--time-limit", "1800", "--fail-on-error", "0.2"],

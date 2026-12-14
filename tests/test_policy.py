@@ -1,10 +1,13 @@
 """Проверки правил маршрута: python -m unittest discover -s tests (из корня model-router)."""
 import sys
+import io
+import json
+from unittest import mock
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from router import policy  # noqa: E402
+from router import policy, server  # noqa: E402
 
 TIERS = policy.load_tiers()
 
@@ -50,6 +53,27 @@ class Decide(unittest.TestCase):
         bad["tier"]["choice"] = "gpt"
         with self.assertRaises(ValueError):
             policy.decide(bad, TIERS)
+
+    def _ask(self, payload):
+        body = io.BytesIO(json.dumps({"answers": payload}).encode("utf-8"))
+        with mock.patch.object(policy.urllib.request, "urlopen", return_value=body):
+            return policy.ask_judge("x", "http://judge/v1/systemone", "m", TIERS)
+
+    def test_bad_side_answer_keeps_the_private_flag(self):
+        # effort и domain на маршрут не влияют — их сбой не должен стирать признак личных данных
+        for name in ("effort", "domain"):
+            bad = answers(dist(local=1.0), private=0.8)
+            bad[name] = {"type": "choice", "choice": "мусор"}
+            result = self._ask(bad)
+            self.assertTrue(server.is_private(result), name)
+            self.assertEqual((result["tier"], result["reason"], result[name]), ("local", "private", None))
+
+    def test_bad_tier_answer_keeps_the_private_flag(self):
+        bad = answers(dist(local=1.0), private=0.8)
+        del bad["tier"]
+        result = self._ask(bad)
+        self.assertEqual((result["tier"], result["reason"]), ("local", "judge_unavailable"))
+        self.assertTrue(server.is_private(result))
 
     def test_judge_down_starts_on_local(self):
         result = policy.ask_judge("x", "http://127.0.0.1:9/v1/systemone", "m", TIERS, timeout=1)

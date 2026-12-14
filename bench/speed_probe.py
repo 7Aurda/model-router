@@ -7,6 +7,7 @@
 Запуск: .venv\\Scripts\\python.exe bench\\speed_probe.py <base_url> <model> <метка>
 """
 import json
+import os
 import statistics
 import sys
 import time
@@ -18,11 +19,19 @@ PROMPT = "Напиши на Python функцию проверки палинд�
 MAX_TOKENS = 512
 
 
+def _key(base):
+    """Ключ STRATA (порт 8090) — из strata_ctl; остальным серверам — прежнее «local»."""
+    if ":8090" in base:
+        import strata_ctl
+        return strata_ctl.key()
+    return os.environ.get("STRATA_API_KEY", "local")
+
+
 def one(base, model):
     body = {"model": model, "messages": [{"role": "user", "content": PROMPT}], "max_tokens": MAX_TOKENS,
             "stream": True, "stream_options": {"include_usage": True}}
     req = urllib.request.Request(base.rstrip("/") + "/chat/completions", json.dumps(body).encode(),
-                                 {"Content-Type": "application/json", "Authorization": "Bearer local"})
+                                 {"Content-Type": "application/json", "Authorization": "Bearer " + _key(base)})
     t0 = time.perf_counter(); first = last = None; usage = None
     with urllib.request.urlopen(req, timeout=600) as r:
         for raw in r:

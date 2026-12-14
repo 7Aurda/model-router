@@ -52,7 +52,13 @@ class ClaudeCodeAPI(ModelAPI):
         _load_env()
         if not os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
             raise RuntimeError("CLAUDE_CODE_OAUTH_TOKEN не найден в model-router/.env")
-        self.exe = os.environ.get("CLAUDE_EXE", "claude")
+        # тот же поиск, что у моста маршрутизатора: CLAUDE_EXE из .env устаревает после обновления приложения
+        import sys
+        root = str(Path(__file__).resolve().parents[3])
+        if root not in sys.path:
+            sys.path.insert(0, root)
+        from router.claude_bridge import claude_exe
+        self.exe = claude_exe()
         self.workdir = tempfile.mkdtemp(prefix="claude-eval-")
         self.config_dir = tempfile.mkdtemp(prefix="claude-eval-config-")
 

@@ -90,7 +90,7 @@ class Cascade(unittest.TestCase):
             mock.patch.object(server, "log", lambda record: None),
             mock.patch.object(server, "run_openai", lambda *a, **k: server.completion("local answer", "gemma")),
             mock.patch.object(server.policy, "ask_judge",
-                              lambda *a, **k: {"action": "route", "tier": "local", "reason": "cascade_start"}),
+                              lambda *a, **k: {"action": "route", "tier": "local", "reason": "cascade_start", "p_private": 0.01}),
             mock.patch.object(server.claude_bridge, "run", self.fake_claude),
             mock.patch.dict(server.os.environ, {"GLM_API_KEY": ""}),
         ]
@@ -409,6 +409,25 @@ class PrivateEscalation(unittest.TestCase):
         later = convo + [{"role": "assistant", "content": ack}, {"role": "user", "content": "сократи"}]
         cleaned = server.clean_private(server.clean_shadow(later))
         self.assertEqual([server.text_of(m) for m in cleaned], ["разбери мой договор", "ответ local", "сократи"])
+
+    def test_judge_down_up_asks_before_claude(self):
+        # судья не ответил — есть ли личные данные, неизвестно: перед Claude тоже вопрос
+        self.verdict = server.policy.judge_unavailable("URLError")
+        convo = self.first()
+        question = self.ask(convo)
+        self.assertTrue(question.startswith(server.PRIVATE_TAG))
+        self.assertIn("не проверен", question)
+        self.assertEqual(self.claude, [])
+        convo += [{"role": "assistant", "content": question}, {"role": "user", "content": "да"}]
+        self.assertIn("ответ claude", self.ask(convo))
+
+    def test_unknown_flag_is_rechecked_before_asking(self):
+        # в листе признака нет (судья лежал), а к моменту «выше» он ожил и личных данных не видит — без вопроса
+        self.verdict = server.policy.judge_unavailable("URLError")
+        convo = self.first()
+        self.verdict = {"action": "route", "tier": "local", "effort": "medium", "reason": "cascade_start",
+                        "p_private": 0.01}
+        self.assertIn("ответ claude", self.ask(convo))
 
     def test_not_private_goes_up_without_question(self):
         self.verdict.update(reason="cascade_start", p_private=0.01)

@@ -246,6 +246,11 @@ def is_private(decision):
                                or (decision.get("p_private") or 0) > policy.PRIVATE_THRESHOLD)
 
 
+def privacy_unknown(decision):
+    """Судья не ответил или признак не разобран: есть ли личные данные, никто не проверял."""
+    return not decision or decision.get("p_private") is None
+
+
 def is_private_question(message):
     return message.get("role") == "assistant" and text_of(message).startswith(PRIVATE_TAG)
 
@@ -281,7 +286,7 @@ def route(body, workdir, session=None):
     raw = clean_shadow(raw)
     private_answer = private_reply(raw)
     if private_answer == "no":
-        return completion(PRIVATE_TAG + " Хорошо, в Claude не отправляю: в задаче признак личных данных. "
+        return completion(PRIVATE_TAG + " Хорошо, в Claude не отправляю. "
                           "Прошлый ответ остаётся; уточните задачу или выберите модель вручную.", "router")
     raw = clean_private(raw)
     chosen = pending_choice(raw)
@@ -304,17 +309,20 @@ def route(body, workdir, session=None):
             return completion("Выше некуда: ответ уже дала верхняя ступень (Opus · effort max). "
                               "Уточните задачу или разбейте её на части.", "router")
         before = lease_get(lease_key)
-        if before is None and escalated[0] not in CLAUDE_TIERS:  # лист истёк — признак спросим заново
+        if privacy_unknown(before) and escalated[0] not in CLAUDE_TIERS:  # лист истёк или без признака — заново
             before = policy.ask_judge(task, OLLAMA + "/v1/systemone", JUDGE_MODEL, TIERS,
                                       history=history_text(messages))
-        private = is_private(before)
-        if private and escalated[0] not in CLAUDE_TIERS and step[0] in CLAUDE_TIERS and private_answer != "yes":
-            return completion(f"{PRIVATE_TAG} В задаче признак личных данных, а следующая ступень — Claude "
+        unknown = privacy_unknown(before)
+        if ((is_private(before) or unknown) and escalated[0] not in CLAUDE_TIERS and step[0] in CLAUDE_TIERS
+                and private_answer != "yes"):
+            why = ("Судья не ответил, признак личных данных не проверен" if unknown
+                   else "В задаче признак личных данных")
+            return completion(f"{PRIVATE_TAG} {why}, а следующая ступень — Claude "
                               f"{step[0].capitalize()}. Отправить её туда? Ответьте «да» или «нет».", "router")
         decision = {"action": "route", "tier": step[0], "effort": step[1] or "medium",
                     "reason": "escalation", "from": list(escalated)}
-        if private:  # признак идёт со ступенью дальше — для журнала и тени
-            decision["p_private"] = (before or {}).get("p_private")
+        if not privacy_unknown(before):  # признак идёт со ступенью дальше — для следующего «выше», журнала и тени
+            decision["p_private"] = before["p_private"]
         lease_put(lease_key, decision)
     elif requested.replace("claude-", "") in TIERS["ladder"]:
         decision = {"action": "route", "tier": requested.replace("claude-", ""), "reason": "explicit_model"}

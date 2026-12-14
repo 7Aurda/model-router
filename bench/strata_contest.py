@@ -68,11 +68,11 @@ def done(model, task, log_dir=P.STAGE1):
 
 
 def main(model):
-    served = [m["id"] for m in json.load(urllib.request.urlopen(BASE + "/models", timeout=10))["data"]]
+    served = [m["id"] for m in json.load(urllib.request.urlopen(urllib.request.Request(BASE + "/models", headers=__import__("strata_ctl").headers()), timeout=10))["data"]]
     if model not in served:
         raise SystemExit(f"Strata отдаёт {served}, а не {model}")
     os.environ["STRATA_BASE_URL"] = BASE
-    os.environ.setdefault("STRATA_API_KEY", "local")
+    os.environ.setdefault("STRATA_API_KEY", __import__("strata_ctl").key())
     for task in P.TASKS:
         if done(model, task):
             continue
