@@ -14,6 +14,7 @@ import urllib.request
 BASE = os.environ.get("STRATA_BASE_URL", "http://127.0.0.1:8090/v1")
 CMD = os.environ.get("STRATA_CMD", r"E:\AI_Engine\strata\terminal\current\bin\strata.cmd")
 PRESET = os.environ.get("STRATA_PRESET", "q4-iq4xs")
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)       # strata.cmd без мелькающей консоли (автозапуск из pythonw)
 
 
 def say(text):
@@ -31,7 +32,7 @@ def key() -> str:
         return env
     if not _KEY:
         out = subprocess.run([CMD, "launch", "--preset", PRESET, "--show-key"], capture_output=True, text=True,
-                             timeout=60).stdout
+                             timeout=60, creationflags=NO_WINDOW).stdout
         found = re.findall(r"[A-Za-z0-9_\-]{24,}", out)
         _KEY.append(found[-1] if found else "local")
     return _KEY[0]

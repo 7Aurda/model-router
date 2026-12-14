@@ -30,6 +30,11 @@
 python -m router.server
 ```
 
+Со STRATA на одной видеокарте порядок обязателен — судья, затем STRATA, затем маршрутизатор; это делает
+`scripts/start_stack.py` (`stop` — остановить STRATA и выгрузить судью). Автозапуск при входе в Windows ставит
+`scripts/install_autostart.ps1` (задача Планировщика «model-router stack», без окна, журнал — `logs/stack.txt`;
+`-Remove` — убрать).
+
 Переменные (`.env` в корне, не в git; образец — `.env.example`): `JUDGE_MODEL` (по умолчанию `clef-router`), `LOCAL_MODEL`
 (`gemma4:26b`), `LOCAL_BASE_URL` (пусто — Ollama), `SHADOW_*` (теневой режим), `GLM_BASE_URL`, `GLM_API_KEY`, `GLM_MODEL`, `CLAUDE_EXE` (путь к claude.exe), `ROUTER_WORKDIR`.
 
