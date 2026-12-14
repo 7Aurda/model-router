@@ -35,10 +35,10 @@ SHADOW_LOG = ROOT / "logs" / "shadow.jsonl"
 SHADOW_LOCK = threading.Lock()
 SHADOW_COUNT = {}  # дата → число теневых вызовов (начальное значение — из SHADOW_LOG)
 OLLAMA = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
-JUDGE_MODEL = os.environ.get("JUDGE_MODEL", "clef-router")
-LOCAL_MODEL = os.environ.get("LOCAL_MODEL", "gemma4:26b")
+JUDGE_MODEL = os.environ.get("JUDGE_MODEL", "clef-q4-g16")
+LOCAL_MODEL = os.environ.get("LOCAL_MODEL", "qwen4-35b-a3b-ud-iq4_xs")
 # Свой OpenAI-совместимый адрес локальной модели (например STRATA); пусто — Ollama.
-LOCAL_BASE_URL = os.environ.get("LOCAL_BASE_URL", "")
+LOCAL_BASE_URL = os.environ.get("LOCAL_BASE_URL", "http://127.0.0.1:8090/v1")  # STRATA; пусто — Ollama
 TIERS = policy.load_tiers()
 # Единственный признак вопроса маршрутизатора — им заканчивается каждое такое сообщение.
 ASK_MARK = "[router] Куда отправить?"

@@ -36,8 +36,9 @@ python -m router.server
 `-Remove` — убрать). STRATA запускается с `--vision cpu`: картинки из OpenCode читает сама qwen4, проектор работает на
 процессоре и видеопамять не занимает.
 
-Переменные (`.env` в корне, не в git; образец — `.env.example`): `JUDGE_MODEL` (по умолчанию `clef-router`), `LOCAL_MODEL`
-(`gemma4:26b`), `LOCAL_BASE_URL` (пусто — Ollama), `SHADOW_*` (теневой режим), `GLM_BASE_URL`, `GLM_API_KEY`, `GLM_MODEL`, `CLAUDE_EXE` (путь к claude.exe), `ROUTER_WORKDIR`.
+Переменные (`.env` в корне, не в git; образец — `.env.example`): `JUDGE_MODEL` (по умолчанию `clef-q4-g16`), `LOCAL_MODEL`
+(`qwen4-35b-a3b-ud-iq4_xs`), `LOCAL_BASE_URL` (`http://127.0.0.1:8090/v1` — STRATA; пусто — Ollama), `JUDGE_KEEP_ALIVE`
+(−1: каждый запрос закрепляет судью в памяти), `SHADOW_*` (теневой режим), `GLM_BASE_URL`, `GLM_API_KEY`, `GLM_MODEL`, `CLAUDE_EXE` (путь к claude.exe), `ROUTER_WORKDIR`.
 
 ## Теневой режим
 

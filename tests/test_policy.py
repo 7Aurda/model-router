@@ -79,6 +79,17 @@ class Decide(unittest.TestCase):
         result = policy.ask_judge("x", "http://127.0.0.1:9/v1/systemone", "m", TIERS, timeout=1)
         self.assertEqual((result["action"], result["tier"], result["reason"]), ("route", "local", "judge_unavailable"))
 
+    def test_judge_request_pins_judge_in_memory(self):
+        """Судья, выгруженный чем угодно (игра, чужая модель), возвращается закреплённым, а не на 5 минут Ollama."""
+        sent = []
+
+        def fake_urlopen(request, timeout=None):
+            sent.append(json.loads(request.data.decode("utf-8")))
+            raise OSError("стоп после отправки")
+        with mock.patch.object(policy.urllib.request, "urlopen", fake_urlopen):
+            policy.ask_judge("x", "http://judge/v1/systemone", "m", TIERS)
+        self.assertEqual(sent[0]["keep_alive"], -1)
+
     def test_request_asks_difficulty_tiers_without_unmeasured_glm(self):
         request = policy.build_request("task", "Cloudflare/clef-flash", TIERS)
         self.assertEqual(list(request["questions"]["tier"]["criteria"]), ["local", "haiku", "sonnet", "opus"])

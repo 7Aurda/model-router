@@ -13,6 +13,7 @@
 """
 import json
 import math
+import os
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -23,6 +24,9 @@ CONFIDENCE_THRESHOLD = 0.90
 # Догадка до замера: P(private) выше этого уводит задачу на local.
 PRIVATE_THRESHOLD = 0.5
 JUDGE_TIMEOUT_S = 15
+# судья закрепляется в памяти каждым запросом: выгруженный игрой или чужой моделью, он возвращается навсегда,
+# а не на 5 минут Ollama по умолчанию (иначе после простоя первый ответ ждёт загрузки ~6 с — замер 15.12)
+JUDGE_KEEP_ALIVE = int(os.environ.get("JUDGE_KEEP_ALIVE") or -1)
 
 
 def load_tiers(path=TIERS_PATH):
@@ -47,7 +51,7 @@ def build_request(task, model, tiers=None, history=""):
     а личные данные из ранних ходов уходят исполнителю вместе со всей историей."""
     tiers = tiers or load_tiers()
     state = {"task": task, "earlier_conversation": history} if history else {"task": task}
-    return {"model": model, "state": state, "questions": build_questions(tiers)}
+    return {"model": model, "state": state, "questions": build_questions(tiers), "keep_alive": JUDGE_KEEP_ALIVE}
 
 
 def _choice(answers, name, options):
