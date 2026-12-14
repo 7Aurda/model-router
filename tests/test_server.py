@@ -195,10 +195,6 @@ class Explain(unittest.TestCase):
         self.assertIn("не сообщена", policy.explain(None, None, policy.load_tiers()))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class Shadow(unittest.TestCase):
     """Теневой режим: раз в SHADOW_EVERY задач на local — вопрос до запуска; тень только после «да»."""
 
@@ -440,3 +436,20 @@ class PrivateEscalation(unittest.TestCase):
         answer = self.ask(convo)
         self.ask(convo + [{"role": "assistant", "content": answer}, {"role": "user", "content": "выше"}])
         self.assertEqual([t for _, t in self.claude], ["haiku", "haiku"])  # haiku·medium → haiku·high
+
+
+class ExecutorError(unittest.TestCase):
+    def test_http_error_shows_server_reason(self):
+        import io
+        import urllib.error
+        body = b'{"error": {"message": "this server was started without the vision encoder"}}'
+        error = urllib.error.HTTPError("http://x/v1/chat/completions", 400, "Bad Request", {}, io.BytesIO(body))
+        with mock.patch.object(server, "route", side_effect=error), mock.patch.object(server, "log"):
+            reply = server.safe_route({"messages": [{"role": "user", "content": "hi"}]}, ".")
+        text = reply["choices"][0]["message"]["content"]
+        self.assertIn("without the vision encoder", text)
+        self.assertIn("400", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

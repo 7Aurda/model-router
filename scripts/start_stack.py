@@ -8,8 +8,8 @@
 Порядок обязателен (замеры 14.12.2026, docs/PLAN.md): судья грузится первым и не выгружается, STRATA стартует
 с запасом видеопамяти STACK_RESERVE_MIB. Запас передаётся явно: настройки запуска STRATA переписывает любой
 запуск с --set. Ключ API STRATA берётся из пресета и отдаётся маршрутизатору через окружение, не через .env.
-Настройки: JUDGE_MODEL (clef-q4-g16), LOCAL_MODEL, STACK_RESERVE_MIB (6500), STACK_CONTEXT (65536), STRATA_CMD,
-STRATA_PRESET. Контекст 65 536 нужен Гермесу (Hermes Agent требует от 64 000); стоит почти даром (замер 14.12).
+Настройки: JUDGE_MODEL (clef-q4-g16), LOCAL_MODEL, STACK_RESERVE_MIB (6500), STACK_CONTEXT (65536),
+STACK_VISION (cpu: картинки читает процессор, видеопамять не тратится — замер 15.12), STRATA_CMD, STRATA_PRESET. Контекст 65 536 нужен Гермесу (Hermes Agent требует от 64 000); стоит почти даром (замер 14.12).
 """
 import json
 import os
@@ -32,6 +32,7 @@ JUDGE = os.environ.get("JUDGE_MODEL", "clef-q4-g16")
 MODEL = os.environ.get("LOCAL_MODEL", "qwen4-35b-a3b-ud-iq4_xs")
 RESERVE = int(os.environ.get("STACK_RESERVE_MIB") or 6500)
 CONTEXT = int(os.environ.get("STACK_CONTEXT") or 65536)
+VISION = os.environ.get("STACK_VISION") or "cpu"
 NEEDED_MIB = 18000                                         # судья g16 + STRATA заняли 17,5 ГБ (замер 14.12)
 OLLAMA_WAIT_S = 300                                        # при входе в Windows Ollama может подняться позже нас
 NO_WINDOW = strata.NO_WINDOW
@@ -87,8 +88,8 @@ def start():
     if running:
         say("STRATA уже отвечает — не перезапускаю (порядок и запас остаются как при её запуске)")
     else:
-        say(f"STRATA: запуск пресета {strata.PRESET}, запас {RESERVE} МиБ, контекст {CONTEXT}")
-        subprocess.run([strata.CMD, "launch", "--preset", strata.PRESET, "--set", f"vram-reserve-mib={RESERVE}", "--set", f"max-context={CONTEXT}",
+        say(f"STRATA: запуск пресета {strata.PRESET}, запас {RESERVE} МиБ, контекст {CONTEXT}, картинки {VISION}")
+        subprocess.run([strata.CMD, "launch", "--preset", strata.PRESET, "--vision", VISION, "--set", f"vram-reserve-mib={RESERVE}", "--set", f"max-context={CONTEXT}",
                         "--yes", "--no-tui"], check=True, capture_output=True, timeout=900, creationflags=NO_WINDOW)
         for _ in range(180):
             if strata.up():

@@ -21,6 +21,7 @@ import random
 import re
 import threading
 import time
+import urllib.error
 import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -527,12 +528,28 @@ def run_shadow(record):
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
+def describe_error(error):
+    """Причина ошибки исполнителя словами сервера: у HTTPError — error.message из тела ответа."""
+    if isinstance(error, urllib.error.HTTPError):
+        try:
+            raw = error.read().decode("utf-8", "replace")
+        except Exception:
+            raw = ""
+        try:
+            reason = json.loads(raw)["error"]["message"]
+        except Exception:
+            reason = raw.strip()
+        return f"HTTP {error.code}: {reason[:300] or error.reason}"
+    return repr(error)[:300]
+
+
 def safe_route(body, workdir, session=None):
     try:
         return route(body, workdir, session)
     except Exception as error:  # исполнитель упал — говорим об этом, а не молчим
-        log({"error": repr(error)})
-        return completion(ask_message(f"Исполнитель вернул ошибку: {error!r}.", TIERS["ladder"]), "router")
+        reason = describe_error(error)
+        log({"error": reason})
+        return completion(ask_message(f"Исполнитель вернул ошибку: {reason}.", TIERS["ladder"]), "router")
 
 
 def to_chunks(payload):
