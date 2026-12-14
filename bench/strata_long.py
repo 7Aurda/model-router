@@ -33,7 +33,9 @@ CHARS_PER_TOKEN = 3.2                                      # догадка дл
 def build_prompt(tokens, tag):
     root = HERE.parent
     text = "".join(f"\n\n=== {p} ===\n" + (root / p).read_text(encoding="utf-8") for p in SOURCES)
-    body = text[: int(tokens * CHARS_PER_TOKEN)]
+    need = int(tokens * CHARS_PER_TOKEN)
+    text = text * (need // len(text) + 1)                  # файлов хватает на ~32 тыс. токенов: дальше повтор
+    body = text[:need]
     return (f"[сессия {tag}] Ниже файлы проекта model-router.\n{body}\n\n"
             "Вопрос: где в этом коде решается, на какую ступень отправить задачу? Ответь кратко, со ссылками на функции.")
 
@@ -58,21 +60,22 @@ def one_long(prompt):
 
 
 G = [99]
+CTX = [None]                                               # третий аргумент: --set max-context=N
 
 
 def main(reserve):
     R.LOG = P.LOGS / "strata-long.txt"
-    res = {"started": time.strftime("%Y-%m-%d %H:%M"), "reserve_mib": reserve, "judge": f"clef-q4-g{G[0]}", "sizes": []}
+    res = {"started": time.strftime("%Y-%m-%d %H:%M"), "reserve_mib": reserve, "judge": f"clef-q4-g{G[0]}", "max_context": CTX[0] or 32768, "sizes": []}
     try:
         R.judge_unload()
         if C.up():
             C.stop()
         res["judge_first_s"] = R.judge(G[0])
         start = R.log_size()
-        R.strata_launch(reserve, 1)
+        R.strata_launch(reserve, 1, [f"max-context={CTX[0]}"] if CTX[0] else [])
         S.one(C.BASE, R.MODEL)                             # прогрев коротким запросом
         res["vram_ready_mib"] = P.vram_mib()
-        for size in SIZES:
+        for size in SIZES + ([48000, 60000] if (CTX[0] or 0) > 61000 else []):
             prompt = build_prompt(size, f"{size}-{time.time():.0f}")
             cycles = []
             for i in range(3):
@@ -105,4 +108,7 @@ def main(reserve):
 if __name__ == "__main__":
     if len(sys.argv) > 2:
         G[0] = int(sys.argv[2])
+    if len(sys.argv) > 3:
+        CTX[0] = int(sys.argv[3])
+        OUT = P.LOGS / f"strata-long-ctx{CTX[0]}.json"
     main(int(sys.argv[1]) if len(sys.argv) > 1 else 4000)

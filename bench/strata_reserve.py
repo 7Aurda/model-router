@@ -76,9 +76,10 @@ def judge_unload():
         P.post("/api/generate", {"model": m["name"], "keep_alive": 0}, timeout=120)
 
 
-def strata_launch(reserve, parallel):
-    say(f"  STRATA: запуск, запас {reserve} МиБ, параллельно {parallel}")
-    subprocess.run([C.CMD, "launch", "--preset", C.PRESET, "--set", f"vram-reserve-mib={reserve}",
+def strata_launch(reserve, parallel, extra=()):
+    say(f"  STRATA: запуск, запас {reserve} МиБ, параллельно {parallel} {' '.join(extra)}")
+    sets = [a for s in extra for a in ("--set", s)]
+    subprocess.run([C.CMD, "launch", "--preset", C.PRESET, "--set", f"vram-reserve-mib={reserve}", *sets,
                     "--parallel", str(parallel), "--yes", "--no-tui"], check=True, capture_output=True, timeout=900)
     for _ in range(180):
         if C.up():
