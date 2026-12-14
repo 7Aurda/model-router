@@ -27,7 +27,7 @@ OUT = P.LOGS / "strata-game.json"
 
 
 def launch(n):
-    R.subprocess.run([C.CMD, "launch", "--preset", C.PRESET, "--vision", "cpu", "--set", f"expert-cache={n}",
+    C.run(["launch", "--preset", C.PRESET, "--vision", "cpu", "--set", f"expert-cache={n}",
                       "--set", f"max-context={CONTEXT}", "--yes", "--no-tui"], check=True, capture_output=True,
                      timeout=900)
     t = time.time()

@@ -1,19 +1,22 @@
-"""Запуск связки на одной RTX 4090 в нужном порядке: судья → STRATA → маршрутизатор.
+"""Связка на одной RTX 4090 у любого пользователя Windows: сторож игр (scripts/game_guard.py) + маршрутизатор.
 
   .venv\\Scripts\\python.exe scripts\\start_stack.py          поднять всё (маршрутизатор — в этом окне, Ctrl+C)
   .venv\\Scripts\\python.exe scripts\\start_stack.py stop     остановить STRATA и выгрузить судью
-  .venv\\Scripts\\pythonw.exe scripts\\start_stack.py         без окна: автозапуск при входе в Windows
+  .venv\\Scripts\\pythonw.exe scripts\\start_stack.py         без окна: автозапуск при входе любого пользователя
                                                           (scripts/install_autostart.ps1), журнал — logs/stack.txt
 
-Порядок обязателен (замеры 14.12.2026, docs/PLAN.md): судья грузится первым и не выгружается, STRATA стартует
-с запасом видеопамяти STACK_RESERVE_MIB. Запас передаётся явно: настройки запуска STRATA переписывает любой
-запуск с --set. Ключ API STRATA берётся из пресета и отдаётся маршрутизатору через окружение, не через .env.
-Настройки: JUDGE_MODEL (clef-q4-g16), LOCAL_MODEL, STACK_RESERVE_MIB (6500), STACK_CONTEXT (65536),
-STACK_VISION (cpu: картинки читает процессор, видеопамять не тратится — замер 15.12), STRATA_CMD, STRATA_PRESET. Контекст 65 536 нужен Гермесу (Hermes Agent требует от 64 000); стоит почти даром (замер 14.12).
+Судьёй и STRATA управляет сторож — один на машину (блокировка в общей папке STRATA). Обычный режим: судья грузится
+первым и не выгружается, STRATA стартует с запасом STACK_RESERVE_MIB (замеры 14.12.2026, docs/PLAN.md); на время
+игры — судья выгружен, STRATA с малым кэшем экспертов. Маршрутизатор запускается, когда STRATA ответила, и только
+если порт 4000 свободен (одна копия на машину). Ключ API STRATA берётся из пресета и отдаётся маршрутизатору через
+окружение, не через .env.
+Настройки: JUDGE_MODEL (clef-q4-g16), LOCAL_MODEL, STACK_RESERVE_MIB (6500), STACK_CONTEXT (65536), STACK_VISION
+(cpu: картинки читает процессор — замер 15.12), GUARD_* (scripts/game_guard.py), STRATA_CMD, STRATA_PRESET,
+STRATA_STATE_ROOT. Контекст 65 536 нужен Гермесу (Hermes Agent требует от 64 000); стоит почти даром (замер 14.12).
 """
 import json
 import os
-import subprocess
+import socket
 import sys
 import time
 import urllib.request
@@ -22,19 +25,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "bench"))
-from router import policy, server                          # noqa: E402
+sys.path.insert(0, str(ROOT / "scripts"))
+from router import server                                  # noqa: E402
 
 server.load_env()
 import strata_ctl as strata                                # noqa: E402
+import game_guard                                          # noqa: E402
 
 OLLAMA = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
 JUDGE = os.environ.get("JUDGE_MODEL", "clef-q4-g16")
 MODEL = os.environ.get("LOCAL_MODEL", "qwen4-35b-a3b-ud-iq4_xs")
-RESERVE = int(os.environ.get("STACK_RESERVE_MIB") or 6500)
-CONTEXT = int(os.environ.get("STACK_CONTEXT") or 65536)
-VISION = os.environ.get("STACK_VISION") or "cpu"
-NEEDED_MIB = 18000                                         # судья g16 + STRATA заняли 17,5 ГБ (замер 14.12)
-OLLAMA_WAIT_S = 300                                        # при входе в Windows Ollama может подняться позже нас
+STRATA_WAIT_S = 1800                                       # сторож поднимает STRATA (до 15 мин) после судьи и Ollama
 NO_WINDOW = strata.NO_WINDOW
 
 
@@ -49,61 +50,36 @@ def post(path, body, timeout=300):
         return json.load(response)
 
 
-def free_mib():
-    out = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
-                         capture_output=True, text=True, check=True, creationflags=NO_WINDOW).stdout
-    return int(out.split()[0])
-
-
 def loaded():
     with urllib.request.urlopen(OLLAMA + "/api/ps", timeout=10) as response:
         return [m["name"] for m in json.load(response).get("models", [])]
 
 
-def wait_ollama():
-    for _ in range(OLLAMA_WAIT_S // 5):
-        try:
-            return loaded()
-        except OSError:
-            time.sleep(5)
-    raise SystemExit(f"Ollama не ответила за {OLLAMA_WAIT_S} с")
-
-
-def load_judge():
-    post("/v1/systemone", {**policy.build_request("прогрев", JUDGE), "keep_alive": -1})
-    say(f"судья {JUDGE} в памяти, не выгружается")
+def port_free(port=4000):
+    with socket.socket() as s:
+        return s.connect_ex(("127.0.0.1", port)) != 0
 
 
 def start():
-    present = wait_ollama()
-    running = strata.up()
-    if not running:
-        free = free_mib()
-        if free < NEEDED_MIB:
-            raise SystemExit(f"свободно {free} МиБ видеопамяти, нужно {NEEDED_MIB}: закройте то, что занимает карту")
-    others = [name for name in present if not name.startswith(JUDGE)]
-    if others:
-        say(f"внимание: в Ollama уже загружено {', '.join(others)} — память может не сойтись")
-    load_judge()
-    if running:
-        say("STRATA уже отвечает — не перезапускаю (порядок и запас остаются как при её запуске)")
+    """Связкой (судья, STRATA, игровой режим) управляет сторож — один на машину; маршрутизатор — у того,
+    кто первым занял порт 4000. Пользователь без OpenCode получает только сторожа."""
+    guard = game_guard.start_thread()
+    for _ in range(STRATA_WAIT_S // 5):
+        if strata.up():
+            break
+        time.sleep(5)
     else:
-        say(f"STRATA: запуск пресета {strata.PRESET}, запас {RESERVE} МиБ, контекст {CONTEXT}, картинки {VISION}")
-        subprocess.run([strata.CMD, "launch", "--preset", strata.PRESET, "--vision", VISION, "--set", f"vram-reserve-mib={RESERVE}", "--set", f"max-context={CONTEXT}",
-                        "--yes", "--no-tui"], check=True, capture_output=True, timeout=900, creationflags=NO_WINDOW)
-        for _ in range(180):
-            if strata.up():
-                break
-            time.sleep(5)
-        else:
-            raise SystemExit("STRATA не поднялась за 15 минут")
-    say("STRATA отвечает")
+        say("STRATA не ответила за 30 минут — маршрутизатор всё равно запускаю")
+    if not port_free():
+        say("порт 4000 занят (маршрутизатор другой сессии) — здесь только сторож")
+        guard.join()
+        return
     os.environ.update(JUDGE_MODEL=JUDGE, LOCAL_MODEL=MODEL, LOCAL_BASE_URL=strata.BASE, LOCAL_API_KEY=strata.key())
     server.main()
 
 
 def stop():
-    subprocess.run([strata.CMD, "launch", "--stop", "--preset", strata.PRESET, "--no-tui"],
+    strata.run(["launch", "--stop", "--preset", strata.PRESET, "--no-tui"],
                    capture_output=True, timeout=300, creationflags=NO_WINDOW)
     say("STRATA остановлена")
     if any(name.startswith(JUDGE) for name in loaded()):

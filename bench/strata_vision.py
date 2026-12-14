@@ -103,7 +103,7 @@ def main(mode):
     time.sleep(5)
     start = R.log_size()
     R.say(f"  STRATA: запуск, запас {RESERVE}, контекст {CONTEXT}, vision {mode}")
-    R.subprocess.run([C.CMD, "launch", "--preset", C.PRESET, "--vision", mode, "--set", f"vram-reserve-mib={RESERVE}",
+    C.run(["launch", "--preset", C.PRESET, "--vision", mode, "--set", f"vram-reserve-mib={RESERVE}",
                       "--set", f"max-context={CONTEXT}", "--yes", "--no-tui"], check=True, capture_output=True,
                      timeout=900)
     t = time.time()
