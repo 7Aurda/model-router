@@ -2,8 +2,8 @@
 
 Настройки — переменные окружения: STRATA_BASE_URL (http://127.0.0.1:8090/v1), STRATA_CMD (путь к strata.cmd),
 STRATA_PRESET (q4-iq4xs), STRATA_API_KEY (если не задан — ключ пресета из `strata launch --show-key`),
-STRATA_STATE_ROOT (общая папка состояния: пресет, ключ, движок; по умолчанию E:\\AI_Engine\\strata-shared, если она есть —
-тогда STRATA одна и та же у любого пользователя Windows; STRATA берёт её из LOCALAPPDATA, его и подменяем).
+STRATA_STATE_ROOT (общая папка: компоненты движка, образец пресета, замок сторожа; по умолчанию E:\\AI_Engine\\strata-shared,
+если она есть. Личное STRATA — ключ, пресет, procs, runtime — у каждого пользователя Windows своё, см. env).
 Журнал — функция say, которую замер может подменить.
 """
 import json
@@ -22,16 +22,41 @@ STATE_ROOT = os.environ.get("STRATA_STATE_ROOT") or (r"E:\AI_Engine\strata-share
 
 
 def env():
-    """Окружение для strata.cmd: LOCALAPPDATA → общая папка (strata_control/paths.py state_base)."""
+    """Окружение для strata.cmd: общие только компоненты движка (2,3 ГБ; рядом с ними и папка install).
+
+    Личное STRATA — ключ, procs, runtime (%LOCALAPPDATA%\\Strata), пресеты и профили (%APPDATA%\\Strata) — остаётся
+    у пользователя: STRATA закрывает эти файлы на того, кто их записал, и в общей папке второй пользователь Windows
+    их не прочтёт (15.12: под Sedoy «There is no saved preset», procs и runtime доступны только User3).
+    """
     e = os.environ.copy()
     if STATE_ROOT:
-        e["LOCALAPPDATA"] = STATE_ROOT
+        e["STRATA_COMPONENTS_DIR"] = os.path.join(STATE_ROOT, "Strata", "components")
     return e
 
 
+def seed_preset() -> bool:
+    """Нет своего пресета — копия образца из общей папки (Strata\\launch-presets). True, если скопирован.
+
+    Пресет STRATA ищет в %APPDATA%\\Strata\\launch-presets (strata_cli/launch/store.py preset_dir); свой не трогаем.
+    """
+    if not STATE_ROOT:
+        return False
+    name = f"{PRESET}.json"
+    template = os.path.join(STATE_ROOT, "Strata", "launch-presets", name)
+    appdata = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
+    own = os.path.join(appdata, "Strata", "launch-presets", name)
+    if os.path.exists(own) or not os.path.isfile(template):
+        return False
+    os.makedirs(os.path.dirname(own), exist_ok=True)
+    with open(template, "rb") as src, open(own, "xb") as dst:
+        dst.write(src.read())
+    return True
+
+
 def run(args, **kw):
-    """strata.cmd с общей папкой состояния и без окна."""
+    """strata.cmd с общими компонентами и без окна; новому пользователю — пресет из образца."""
     kw.setdefault("creationflags", NO_WINDOW)
+    seed_preset()
     return subprocess.run([CMD, *args], env=env(), **kw)
 
 

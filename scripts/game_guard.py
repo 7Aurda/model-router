@@ -28,7 +28,7 @@ import strata_ctl as strata
 OLLAMA = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
 JUDGE = os.environ.get("JUDGE_MODEL", "clef-q4-g16")
 RESERVE = int(os.environ.get("STACK_RESERVE_MIB") or 6500)
-CONTEXT = int(os.environ.get("STACK_CONTEXT") or 65536)
+CONTEXT = int(os.environ.get("STACK_CONTEXT") or 131072)  # замер 16.12: 17,4 ГБ, −4% скорости к 65 536
 VISION = os.environ.get("STACK_VISION") or "cpu"
 GAME_CACHE = int(os.environ.get("GUARD_GAME_CACHE") or 1024)
 CALM_S = int(os.environ.get("GUARD_CALM_S") or 120)        # игра закрылась — ждём, не перезапустится ли (загрузчики)

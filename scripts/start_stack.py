@@ -10,9 +10,10 @@
 игры — судья выгружен, STRATA с малым кэшем экспертов. Маршрутизатор запускается, когда STRATA ответила, и только
 если порт 4000 свободен (одна копия на машину). Ключ API STRATA берётся из пресета и отдаётся маршрутизатору через
 окружение, не через .env.
-Настройки: JUDGE_MODEL (clef-q4-g16), LOCAL_MODEL, STACK_RESERVE_MIB (6500), STACK_CONTEXT (65536), STACK_VISION
+Настройки: JUDGE_MODEL (clef-q4-g16), LOCAL_MODEL, STACK_RESERVE_MIB (6500), STACK_CONTEXT (131072), STACK_VISION
 (cpu: картинки читает процессор — замер 15.12), GUARD_* (scripts/game_guard.py), STRATA_CMD, STRATA_PRESET,
-STRATA_STATE_ROOT. Контекст 65 536 нужен Гермесу (Hermes Agent требует от 64 000); стоит почти даром (замер 14.12).
+STRATA_STATE_ROOT. Контекст: Гермесу нужно от 64 000, OpenCode — длинные расшифровки; 131 072 стоит 0,3 ГБ и ~4%
+скорости к 65 536 (замер 16.12, logs/inspect/strata-long-ctx131072.json).
 """
 import json
 import os

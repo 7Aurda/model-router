@@ -75,7 +75,8 @@ def main(reserve):
         R.strata_launch(reserve, 1, [f"max-context={CTX[0]}"] if CTX[0] else [])
         S.one(C.BASE, R.MODEL)                             # прогрев коротким запросом
         res["vram_ready_mib"] = P.vram_mib()
-        for size in SIZES + ([48000, 60000] if (CTX[0] or 0) > 61000 else []):
+        for size in (SIZES + ([48000, 60000] if (CTX[0] or 0) > 61000 else [])
+                     + ([80000, 100000, 120000] if (CTX[0] or 0) > 125000 else [])):
             prompt = build_prompt(size, f"{size}-{time.time():.0f}")
             cycles = []
             for i in range(3):
