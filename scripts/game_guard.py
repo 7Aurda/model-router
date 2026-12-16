@@ -4,8 +4,9 @@
 Игровой режим: судья выгружен, STRATA с кэшем экспертов GAME_CACHE (1024 → 6,0 ГБ, Гермес 120–125 ток/с —
 замер 15.12, bench/strata_game.py). Судья и маршрутизатор во время игры не нужны, Гермес работает (решение 15.12).
 
-Игра — процесс на видеокарте (список nvidia-smi, полные пути у всех сессий Windows), чей файл лежит в папке игр
-(GUARD_GAME_DIRS) или называется как в GUARD_GAME_EXES. Игра пропала на GUARD_CALM_S секунд — обычный режим.
+Игра — процесс любого сеанса Windows (psutil; nvidia-smi без прав администратора видит только свой сеанс —
+случай 16.12), чей файл лежит в папке игр (GUARD_GAME_DIRS) или называется как в GUARD_GAME_EXES. Игра пропала
+на GUARD_CALM_S секунд — обычный режим.
 
 Сторож работает в любой сессии: задача «model-router stack» стоит на вход любого пользователя
 (scripts/install_autostart.ps1). Хозяин один — тот, кто держит блокировку GUARD_LOCK в общей папке STRATA;
@@ -64,8 +65,25 @@ def gpu_paths():
     return [line.split(":", 1)[1].strip() for line in out.splitlines() if line.strip().startswith("Name")]
 
 
+def session_paths():
+    """Пути процессов всех сеансов Windows. nvidia-smi без прав администратора видит только свой сеанс
+    (16.12: игра Sedoy не попала в список сторожа User3), а psutil отдаёт путь и чужого процесса."""
+    import psutil
+    paths = []
+    for p in psutil.process_iter(["exe"]):
+        if p.info.get("exe"):                                  # закрытые системные процессы — None
+            paths.append(p.info["exe"])
+    return paths
+
+
 def games():
-    return sorted({Path(p).name for p in gpu_paths() if is_game(p)})
+    """Игра — процесс из папки игр или из списка имён в любом сеансе; nvidia-smi — на случай сбоя psutil."""
+    paths = gpu_paths()
+    try:
+        paths += session_paths()
+    except Exception as error:
+        say(f"psutil не ответил ({type(error).__name__}) — игры ищу только в своём сеансе")
+    return sorted({Path(p).name for p in paths if is_game(p)})
 
 
 def target(mode, playing, last_game, now, calm_s=CALM_S):

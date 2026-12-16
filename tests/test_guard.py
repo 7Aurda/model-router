@@ -29,6 +29,31 @@ class IsGame(unittest.TestCase):
             self.assertFalse(G.is_game(path, DIRS, EXES), path)
 
 
+class Games(unittest.TestCase):
+    """Случай 16.12: Sedoy играл в No Man's Sky, сторож User3 без прав администратора игры не видел —
+    nvidia-smi показывает только процессы своего сеанса."""
+
+    def proc(self, exe):
+        p = mock.Mock()
+        p.info = {"exe": exe}
+        return p
+
+    def test_game_in_other_session_is_seen(self):
+        nms = r"E:\Steam\steamapps\common\No Man's Sky\Binaries\NMS.exe"
+        own_session = [r"C:\Windows\explorer.exe"]                    # nvidia-smi: чужого сеанса нет
+        all_sessions = [self.proc(r"C:\Windows\explorer.exe"), self.proc(nms), self.proc(None)]
+        with mock.patch.object(G, "gpu_paths", lambda: own_session), \
+                mock.patch.object(G, "GAME_DIRS", DIRS), mock.patch.object(G, "GAME_EXES", EXES), \
+                mock.patch("psutil.process_iter", lambda attrs=None: iter(all_sessions)):
+            self.assertEqual(G.games(), ["NMS.exe"])
+
+    def test_no_game_anywhere(self):
+        with mock.patch.object(G, "gpu_paths", lambda: [r"C:\Windows\explorer.exe"]), \
+                mock.patch.object(G, "GAME_DIRS", DIRS), mock.patch.object(G, "GAME_EXES", EXES), \
+                mock.patch("psutil.process_iter", lambda attrs=None: iter([self.proc(r"E:\Steam\steam.exe")])):
+            self.assertEqual(G.games(), [])
+
+
 class Target(unittest.TestCase):
     def test_game_switches_at_once(self):
         self.assertEqual(G.target("normal", ["x.exe"], 100, 100, calm_s=120), "game")
