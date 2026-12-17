@@ -451,6 +451,111 @@ class ExecutorError(unittest.TestCase):
         self.assertIn("400", text)
 
 
+OVERFLOW = (b'{"error": {"message": "request exceeds the context window: the prompt (130325 tokens) leaves 739 of '
+            b'the 131072-token context, fewer than the 1024 an answer needs; Strata never truncates requests."}}')
+
+
+class ContextOverflow(unittest.TestCase):
+    """Переполнение окна у исполнителя — ошибка OpenAI для клиента, а не реплика «Куда отправить?»:
+    реплику OpenCode принимает за ответ (и за сводку при /compact), ошибку — узнаёт как переполнение."""
+
+    @classmethod
+    def setUpClass(cls):
+        import threading
+        from http.server import ThreadingHTTPServer
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.port = cls.httpd.server_address[1]
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+
+    def overflow(self, *args, **kwargs):
+        import io
+        import urllib.error
+        raise urllib.error.HTTPError("http://x/v1/chat/completions", 400, "Bad Request", {}, io.BytesIO(OVERFLOW))
+
+    def post(self, stream):
+        import json as jsonlib
+        import urllib.error
+        import urllib.request
+        raw = jsonlib.dumps({"model": "local", "stream": stream,
+                             "messages": [{"role": "user", "content": "привет"}]}).encode("utf-8")
+        request = urllib.request.Request(f"http://127.0.0.1:{self.port}/v1/chat/completions", data=raw,
+                                         method="POST", headers={"Content-Type": "application/json"})
+        with mock.patch.object(server, "route", side_effect=self.overflow), mock.patch.object(server, "log"):
+            try:
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    return response.status, response.read().decode("utf-8")
+            except urllib.error.HTTPError as error:
+                return error.code, error.read().decode("utf-8")
+
+    def test_plain_request_gets_400_context_length_exceeded(self):
+        import json as jsonlib
+        code, text = self.post(stream=False)
+        self.assertEqual(code, 400)
+        error = jsonlib.loads(text)["error"]
+        self.assertEqual(error["code"], "context_length_exceeded")
+        self.assertIn("exceeds the context window", error["message"])
+        self.assertNotIn("Куда отправить", text)
+
+    def test_stream_gets_error_event_not_reply(self):
+        import json as jsonlib
+        _, text = self.post(stream=True)
+        events = [jsonlib.loads(line[6:]) for line in text.splitlines()
+                  if line.startswith("data: ") and line != "data: [DONE]"]
+        self.assertEqual([e["error"]["code"] for e in events if "error" in e], ["context_length_exceeded"])
+        self.assertFalse([e for e in events if e.get("choices")], "реплики ассистента быть не должно")
+        self.assertNotIn("Куда отправить", text)
+
+    def test_other_executor_error_still_asks(self):
+        import io
+        import urllib.error
+        error = urllib.error.HTTPError("http://x", 500, "Server Error", {}, io.BytesIO(b'{"error": {"message": "boom"}}'))
+        with mock.patch.object(server, "route", side_effect=error), mock.patch.object(server, "log"):
+            reply = server.safe_route({"messages": [{"role": "user", "content": "hi"}]}, ".")
+        self.assertIn("Куда отправить", reply["choices"][0]["message"]["content"])
+
+
+class StreamUsage(unittest.TestCase):
+    """Счётчик токенов исполнителя доходит до клиента в потоке: по нему OpenCode сжимает разговор заранее."""
+
+    def test_usage_in_stream(self):
+        payload = server.completion("ок", "local")
+        payload["usage"] = {"prompt_tokens": 120000, "completion_tokens": 7, "total_tokens": 120007}
+        chunks = server.to_chunks(payload)
+        self.assertEqual([c["usage"]["prompt_tokens"] for c in chunks if c.get("usage")], [120000])
+        self.assertEqual(chunks[-1]["choices"][0]["finish_reason"], "stop")
+
+    def test_reply_with_null_error_is_reply(self):
+        """Ответ исполнителя с полем "error": null — обычный ответ, а не ошибка (так отвечают некоторые серверы)."""
+        import json as jsonlib
+        import threading
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        reply = {**server.completion("ок", "local"), "error": None}
+        try:
+            for stream in (False, True):
+                raw = jsonlib.dumps({"model": "local", "stream": stream,
+                                     "messages": [{"role": "user", "content": "привет"}]}).encode("utf-8")
+                request = urllib.request.Request(f"http://127.0.0.1:{httpd.server_address[1]}/v1/chat/completions",
+                                                 data=raw, method="POST", headers={"Content-Type": "application/json"})
+                with mock.patch.object(server, "safe_route", return_value=reply), \
+                        urllib.request.urlopen(request, timeout=10) as response:
+                    self.assertEqual(response.status, 200)
+                    self.assertIn('"content": "ок"', response.read().decode("utf-8"))
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+    def test_no_usage_no_field(self):
+        self.assertFalse([c for c in server.to_chunks(server.completion("ок", "router")) if "usage" in c])
+
+
 class BadEncoding(unittest.TestCase):
     """Тело POST не в UTF-8 (кириллица в cp1251): сервер отвечает 400 в формате OpenAI, а не рвёт соединение."""
 

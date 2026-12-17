@@ -543,12 +543,26 @@ def describe_error(error):
     return repr(error)[:300]
 
 
+def is_overflow(error, reason):
+    """Исполнитель отказал, потому что разговор не влезает в окно (STRATA: «exceeds the context window»)."""
+    text = reason.lower()
+    return (isinstance(error, urllib.error.HTTPError) and error.code == 400
+            and ("context window" in text or "context length" in text or "context_length" in text))
+
+
+def overflow_error(reason):
+    """Ошибка OpenAI «окно переполнено»: клиент узнаёт её и сжимает разговор, а не берёт текст за ответ."""
+    return {"error": {"message": reason, "type": "invalid_request_error", "code": "context_length_exceeded"}}
+
+
 def safe_route(body, workdir, session=None):
     try:
         return route(body, workdir, session)
     except Exception as error:  # исполнитель упал — говорим об этом, а не молчим
         reason = describe_error(error)
         log({"error": reason})
+        if is_overflow(error, reason):  # «выше» тут не поможет: разговор надо сжать, это делает клиент
+            return overflow_error(reason)
         return completion(ask_message(f"Исполнитель вернул ошибку: {reason}.", TIERS["ladder"]), "router")
 
 
@@ -569,7 +583,10 @@ def to_chunks(payload):
         chunks.append({**base, "choices": [{"index": 0, "delta": {"tool_calls": indexed},
                                             "finish_reason": None}]})
     finish = choice.get("finish_reason") or ("tool_calls" if calls else "stop")
-    chunks.append({**base, "choices": [{"index": 0, "delta": {}, "finish_reason": finish}]})
+    last = {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": finish}]}
+    if payload.get("usage"):  # счётчик токенов исполнителя: по нему клиент сжимает разговор до переполнения
+        last["usage"] = payload["usage"]
+    chunks.append(last)
     return chunks
 
 
@@ -601,7 +618,8 @@ class Handler(BaseHTTPRequestHandler):
             except queue.Empty:
                 self.wfile.write(b": keepalive\n\n")
                 self.wfile.flush()
-        for chunk in to_chunks(payload):
+        # Заголовок 200 уже ушёл — ошибку поток несёт событием {"error": …}, как OpenAI
+        for chunk in [payload] if payload.get("error") else to_chunks(payload):
             self.wfile.write(b"data: " + json.dumps(chunk, ensure_ascii=False).encode() + b"\n\n")
         self.wfile.write(b"data: [DONE]\n\n")
         self.wfile.flush()
@@ -627,7 +645,8 @@ class Handler(BaseHTTPRequestHandler):
         session = self.headers.get("x-opencode-session-id")
         if body.get("stream"):
             return self._stream(body, workdir, session)
-        self._json(200, safe_route(body, workdir, session))
+        payload = safe_route(body, workdir, session)
+        self._json(400 if payload.get("error") else 200, payload)
 
 
 def main():
