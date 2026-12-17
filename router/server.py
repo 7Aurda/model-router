@@ -195,6 +195,52 @@ def run_openai(base_url, model, body, api_key=None):
     return post_json(base_url.rstrip("/") + "/chat/completions", payload, headers)
 
 
+def run_openai_stream(base_url, model, body, api_key, emit):
+    """Поток исполнителя: каждое событие сразу уходит в emit (клиенту), а итоговый ответ собирается для тени и
+    журнала. Без этого клиент получал готовый ответ разом и считал скорость по 0,1 мс потока (случай 18.12)."""
+    payload = {**body, "model": model, "stream": True, "stream_options": {"include_usage": True}}
+    headers = {"Content-Type": "application/json", **({"Authorization": "Bearer " + api_key} if api_key else {})}
+    request = urllib.request.Request(base_url.rstrip("/") + "/chat/completions", method="POST", headers=headers,
+                                     data=json.dumps(payload).encode("utf-8"))
+    content, calls, finish, usage, head = [], {}, None, None, {}
+    with urllib.request.urlopen(request, timeout=600) as stream:
+        for raw in stream:
+            line = raw.decode("utf-8").strip()
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                break
+            event = json.loads(data)
+            for choice in event.get("choices") or []:  # клиенту нужен index и id у вызова (как в to_chunks)
+                for i, part in enumerate((choice.get("delta") or {}).get("tool_calls") or []):
+                    part.setdefault("index", i)
+                    if part["index"] not in calls:
+                        part["id"] = part.get("id") or f"call_{uuid.uuid4().hex[:12]}"
+            emit(event)
+            head = head or {k: event[k] for k in ("id", "created", "model") if k in event}
+            usage = event.get("usage") or usage
+            for choice in event.get("choices") or []:
+                delta = choice.get("delta") or {}
+                if isinstance(delta.get("content"), str):
+                    content.append(delta["content"])
+                for part in delta.get("tool_calls") or []:
+                    call = calls.setdefault(part["index"], {"id": None, "type": "function",
+                                                            "function": {"name": "", "arguments": ""}})
+                    call["id"] = part.get("id") or call["id"]
+                    function = part.get("function") or {}
+                    call["function"]["name"] += function.get("name") or ""
+                    call["function"]["arguments"] += function.get("arguments") or ""
+                finish = choice.get("finish_reason") or finish
+    if finish is None:  # соединение кончилось без finish_reason — ответ неполный
+        raise ConnectionError("поток исполнителя оборвался до конца ответа")
+    message = {"role": "assistant", "content": "".join(content)}
+    if calls:
+        message["tool_calls"] = [calls[i] for i in sorted(calls)]
+    return {**head, "object": "chat.completion", "streamed": True, "usage": usage,
+            "choices": [{"index": 0, "finish_reason": finish, "message": message}]}
+
+
 def completion(text, model):
     return {"id": "chatcmpl-" + uuid.uuid4().hex, "object": "chat.completion",
             "created": int(time.time()), "model": model,
@@ -209,10 +255,10 @@ def history_text(messages, limit=6000):
     return "\n".join(lines)[-limit:]
 
 
-def execute(tier, effort, body, messages, conv_id, workdir):
+def execute(tier, effort, body, messages, conv_id, workdir, emit=None):
     if tier == "local":
-        return run_openai(LOCAL_BASE_URL or OLLAMA + "/v1", LOCAL_MODEL, body,
-                          os.environ.get("LOCAL_API_KEY") or None)
+        args = (LOCAL_BASE_URL or OLLAMA + "/v1", LOCAL_MODEL, body, os.environ.get("LOCAL_API_KEY") or None)
+        return run_openai_stream(*args, emit) if emit else run_openai(*args)
     if tier == "glm":
         if not os.environ.get("GLM_API_KEY"):
             options = [t for t in TIERS["ladder"] if t != "glm"]
@@ -280,7 +326,8 @@ def clean_private(messages):
     return clean
 
 
-def route(body, workdir, session=None):
+def route(body, workdir, session=None, emit=None):
+    """emit — куда слать события потока исполнителя (только local и только для потокового запроса клиента)."""
     raw = body.get("messages") or []
     requested = (body.get("model") or "auto").split("/")[-1]
     reply = shadow_reply(raw)
@@ -355,7 +402,7 @@ def route(body, workdir, session=None):
     if decision["action"] == "ask":
         return completion(ask_message(decision["explanation"], decision.get("options") or TIERS["ladder"]),
                           "router")
-    result = execute(tier, effort, body, messages, conv_id, workdir)
+    result = execute(tier, effort, body, messages, conv_id, workdir, emit)
     return shadow_after(decision, lease_key, messages, result, conv_id)
 
 
@@ -555,9 +602,9 @@ def overflow_error(reason):
     return {"error": {"message": reason, "type": "invalid_request_error", "code": "context_length_exceeded"}}
 
 
-def safe_route(body, workdir, session=None):
+def safe_route(body, workdir, session=None, emit=None):
     try:
-        return route(body, workdir, session)
+        return route(body, workdir, session, emit)
     except Exception as error:  # исполнитель упал — говорим об этом, а не молчим
         reason = describe_error(error)
         log({"error": reason})
@@ -609,19 +656,49 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
         self.close_connection = True
-        box = queue.Queue()
-        threading.Thread(target=lambda: box.put(safe_route(body, workdir, session)), daemon=True).start()
-        while True:
-            try:
-                payload = box.get(timeout=KEEPALIVE_S)
+        # Пишет клиенту только этот поток: события исполнителя (local идёт потоком) и итог приходят через очередь.
+        box, gone = queue.Queue(), threading.Event()
+
+        def emit(event):
+            if gone.is_set():  # клиент ушёл — обрываем чтение, исполнитель перестаёт генерировать
+                raise ConnectionAbortedError("клиент отключился")
+            box.put(("event", event))
+
+        threading.Thread(target=lambda: box.put(("done", safe_route(body, workdir, session, emit))),
+                         daemon=True).start()
+        sent = False
+        try:
+            while True:
+                try:
+                    kind, item = box.get(timeout=KEEPALIVE_S)
+                except queue.Empty:
+                    self.wfile.write(b": keepalive\n\n")
+                    self.wfile.flush()
+                    continue
+                if kind == "event":
+                    self._event(item)
+                    sent = True
+                    continue
+                payload = item
                 break
-            except queue.Empty:
-                self.wfile.write(b": keepalive\n\n")
-                self.wfile.flush()
-        # Заголовок 200 уже ушёл — ошибку поток несёт событием {"error": …}, как OpenAI
-        for chunk in [payload] if payload.get("error") else to_chunks(payload):
-            self.wfile.write(b"data: " + json.dumps(chunk, ensure_ascii=False).encode() + b"\n\n")
-        self.wfile.write(b"data: [DONE]\n\n")
+            if payload.get("streamed"):
+                pass  # всё, включая finish_reason и usage, уже ушло кусками
+            elif payload.get("error"):  # заголовок 200 уже ушёл — ошибку поток несёт событием, как OpenAI
+                self._event(payload)
+            elif sent:  # поток оборвался посреди ответа: текст ошибки — событием ошибки, не продолжением ответа
+                message = (payload.get("choices") or [{}])[0].get("message") or {}
+                reason = (message.get("content") or "сбой исполнителя").split("\nВарианты:")[0]
+                self._event({"error": {"message": reason, "type": "server_error"}})
+            else:
+                for chunk in to_chunks(payload):
+                    self._event(chunk)
+            self.wfile.write(b"data: [DONE]\n\n")
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            gone.set()
+
+    def _event(self, event):
+        self.wfile.write(b"data: " + json.dumps(event, ensure_ascii=False).encode() + b"\n\n")
         self.wfile.flush()
 
     def do_GET(self):

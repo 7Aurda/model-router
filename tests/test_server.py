@@ -556,6 +556,160 @@ class StreamUsage(unittest.TestCase):
         self.assertFalse([c for c in server.to_chunks(server.completion("ок", "router")) if "usage" in c])
 
 
+class FakeStrata:
+    """Поддельная STRATA: отдаёт поток кусками с паузой — как настоящая (замер 18.12: usage в последнем событии,
+    у tool_calls есть index). steps — список событий; "CUT" — оборвать соединение без finish_reason."""
+
+    def __init__(self, steps, pause=0.3):
+        import json as jsonlib
+        import threading
+        import time as timelib
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        fake = self
+        self.bodies = []
+
+        class H(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                fake.bodies.append(jsonlib.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                for step in steps:
+                    if step == "CUT":
+                        break
+                    self.wfile.write(b"data: " + jsonlib.dumps(step, ensure_ascii=False).encode() + b"\n\n")
+                    self.wfile.flush()
+                    timelib.sleep(pause)
+                else:
+                    self.wfile.write(b"data: [DONE]\n\n")
+                self.close_connection = True
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}/v1"
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+def chunk(delta=None, finish=None, usage=None):
+    event = {"id": "chatcmpl-x", "object": "chat.completion.chunk", "model": "qwen4",
+             "choices": [] if usage else [{"index": 0, "delta": delta or {}, "finish_reason": finish}]}
+    if usage:
+        event["usage"] = usage
+    return event
+
+
+USAGE = {"prompt_tokens": 30, "completion_tokens": 5, "total_tokens": 35}
+TEXT_STEPS = [chunk({"role": "assistant", "content": ""}), chunk({"reasoning_content": "думаю"}),
+              chunk({"content": "При"}), chunk({"content": "вет"}), chunk(finish="stop"), chunk(usage=USAGE)]
+TOOL_STEPS = [chunk({"role": "assistant", "content": ""}),
+              chunk({"tool_calls": [{"index": 0, "id": "call_1", "type": "function",
+                                     "function": {"name": "get_time", "arguments": ""}}]}),
+              chunk({"tool_calls": [{"index": 0, "function": {"arguments": "{\"tz\":"}}]}),
+              chunk({"tool_calls": [{"index": 0, "function": {"arguments": " \"MSK\"}"}}]}),
+              chunk(finish="tool_calls"), chunk(usage=USAGE)]
+
+
+class LocalStream(unittest.TestCase):
+    """Ответ local идёт клиенту кусками по мере генерации. Раньше маршрутизатор ждал ответ целиком и отдавал его
+    за 0,1 мс — OpenCode делил токены на эти 0,1 мс и показывал 26–78 тыс. ток/с (скрины Sedoy 18.12)."""
+
+    def setUp(self):
+        import threading
+        from http.server import ThreadingHTTPServer
+        server.LEASES.clear()
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        for p in [mock.patch.object(server, "log", lambda record: None)]:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+    def fake(self, steps):
+        fake = FakeStrata(steps)
+        self.addCleanup(fake.close)
+        p = mock.patch.object(server, "LOCAL_BASE_URL", fake.url)
+        p.start()
+        self.addCleanup(p.stop)
+        return fake
+
+    def post(self):
+        """События клиента с временем прихода: [(секунды от запроса, событие или "[DONE]")]."""
+        import json as jsonlib
+        import time as timelib
+        import urllib.request
+        raw = jsonlib.dumps({"model": "local", "stream": True,
+                             "messages": [{"role": "user", "content": "привет"}]}).encode("utf-8")
+        request = urllib.request.Request(f"http://127.0.0.1:{self.httpd.server_address[1]}/v1/chat/completions",
+                                         data=raw, method="POST", headers={"Content-Type": "application/json"})
+        t0, events = timelib.time(), []
+        with urllib.request.urlopen(request, timeout=20) as response:
+            for line in response:
+                line = line.decode("utf-8").strip()
+                if line.startswith("data: "):
+                    data = line[6:]
+                    events.append((timelib.time() - t0, data if data == "[DONE]" else jsonlib.loads(data)))
+        return events
+
+    def test_text_arrives_while_model_generates(self):
+        fake = self.fake(TEXT_STEPS)
+        events = self.post()
+        texts = [(t, c["delta"]["content"]) for t, e in events if e != "[DONE]"
+                 for c in e.get("choices") or [] if (c.get("delta") or {}).get("content")]
+        self.assertEqual("".join(x for _, x in texts), "Привет")
+        self.assertGreater(texts[-1][0] - texts[0][0], 0.2, "куски пришли разом, а не по мере генерации")
+        self.assertEqual([e["usage"] for _, e in events if e != "[DONE]" and e.get("usage")], [USAGE])
+        self.assertEqual([e for _, e in events if e == "[DONE]"], ["[DONE]"])
+        self.assertTrue(fake.bodies[0]["stream"])
+        self.assertEqual(fake.bodies[0]["stream_options"], {"include_usage": True})
+
+    def test_cut_stream_ends_with_error_not_reply(self):
+        self.fake(TEXT_STEPS[:3] + ["CUT"])
+        events = [e for _, e in self.post() if e != "[DONE]"]
+        self.assertTrue(events[-1].get("error"), "оборванный поток должен кончаться событием ошибки")
+        self.assertNotIn("Куда отправить", str(events))
+
+    def test_tool_call_is_assembled(self):
+        """Собранный ответ нужен тени и журналу: вызов инструмента — целиком, с аргументами из кусков."""
+        fake = self.fake(TOOL_STEPS)
+        sent = []
+        result = server.run_openai_stream(fake.url, "qwen4", {"messages": []}, None, sent.append)
+        message = result["choices"][0]["message"]
+        self.assertEqual(message["tool_calls"][0]["function"], {"name": "get_time", "arguments": "{\"tz\": \"MSK\"}"})
+        self.assertEqual(message["tool_calls"][0]["id"], "call_1")
+        self.assertEqual(result["choices"][0]["finish_reason"], "tool_calls")
+        self.assertEqual(result["usage"], USAGE)
+        self.assertEqual(len(sent), len(TOOL_STEPS))
+
+
+class StreamToolIds(unittest.TestCase):
+    """Исполнитель без index и id у вызова (так может прийти из Ollama /v1): клиент всё равно получает оба —
+    без них OpenCode не соберёт вызов инструмента."""
+
+    def test_missing_index_and_id_are_filled(self):
+        steps = [chunk({"tool_calls": [{"type": "function", "function": {"name": "get_time", "arguments": "{}"}}]}),
+                 chunk(finish="tool_calls")]
+        fake = FakeStrata(steps, pause=0)
+        self.addCleanup(fake.close)
+        sent = []
+        result = server.run_openai_stream(fake.url, "qwen4", {"messages": []}, None, sent.append)
+        part = sent[0]["choices"][0]["delta"]["tool_calls"][0]
+        self.assertEqual(part["index"], 0)
+        self.assertTrue(part["id"].startswith("call_"))
+        self.assertEqual(result["choices"][0]["message"]["tool_calls"][0]["id"], part["id"])
+
+
 class BadEncoding(unittest.TestCase):
     """Тело POST не в UTF-8 (кириллица в cp1251): сервер отвечает 400 в формате OpenAI, а не рвёт соединение."""
 
