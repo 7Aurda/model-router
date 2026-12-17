@@ -9,7 +9,8 @@
 первым и не выгружается, STRATA стартует с запасом STACK_RESERVE_MIB (замеры 14.12.2026, docs/PLAN.md); на время
 игры — судья выгружен, STRATA с малым кэшем экспертов. Маршрутизатор запускается, когда STRATA ответила, и только
 если порт 4000 свободен (одна копия на машину). Ключ API STRATA берётся из пресета и отдаётся маршрутизатору через
-окружение, не через .env.
+окружение, не через .env. В одном сеансе Windows — одна копия (мьютекс сеанса); перезапуск —
+scripts/restart_stack.ps1, а не ручной запуск задачи Планировщика (он поднимает копии во всех открытых сеансах).
 Настройки: JUDGE_MODEL (clef-q4-g16), LOCAL_MODEL, STACK_RESERVE_MIB (6500), STACK_CONTEXT (131072), STACK_VISION
 (cpu: картинки читает процессор — замер 15.12), GUARD_* (scripts/game_guard.py), STRATA_CMD, STRATA_PRESET,
 STRATA_STATE_ROOT. Контекст: Гермесу нужно от 64 000, OpenCode — длинные расшифровки; 131 072 стоит 0,3 ГБ и ~4%
@@ -32,6 +33,7 @@ from router import server                                  # noqa: E402
 server.load_env()
 import strata_ctl as strata                                # noqa: E402
 import game_guard                                          # noqa: E402
+import session_lock                                        # noqa: E402
 
 OLLAMA = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
 JUDGE = os.environ.get("JUDGE_MODEL", "clef-q4-g16")
@@ -95,4 +97,15 @@ if __name__ == "__main__":
         say("автозапуск: старт")
     else:
         sys.stdout.reconfigure(encoding="utf-8")
-    stop() if sys.argv[1:] == ["stop"] else start()
+    if sys.argv[1:] == ["stop"]:
+        stop()
+    else:
+        try:
+            SESSION = session_lock.one_per_session()       # noqa: F841 — держим до конца процесса
+        except OSError as error:                           # без мьютекса связка важнее защиты от второй копии
+            say(f"мьютекс сеанса не создан ({error}) — запускаюсь без защиты от второй копии")
+            SESSION = True
+        if SESSION is None:
+            say("в этом сеансе связка уже запущена — вторая копия выходит")
+            sys.exit(0)
+        start()
